@@ -191,37 +191,37 @@
 
 ## M4 · 客户端
 
-- [ ] **T4-1 客户端骨架**
-  - [ ] `flutter create` 生成平台目录（android/ios/web/windows）
-  - [ ] `pubspec.yaml` 依赖：dio、flutter_riverpod、shared_preferences、file_picker、path_provider、video_player、photo_view、flutter_svg、pdfx
-  - [ ] 目录：`lib/{core,models,services,pages,widgets,dialogs}`
-  - [ ] 验收：`flutter analyze` 零告警
+- [x] **T4-1 客户端骨架**
+  - [x] `flutter create` 生成平台目录（android/ios/web/windows）
+  - [x] `pubspec.yaml` 依赖：dio、flutter_riverpod、shared_preferences、file_picker、path_provider、video_player、photo_view、flutter_svg、pdfx
+  - [x] 目录：`lib/{core,models,services,pages,widgets,dialogs}`
+  - [x] 验收：`dart analyze` 零告警（No issues found!）
   - 依赖决策：17、57
 
-- [ ] **T4-2 HTTP 层与鉴权**
-  - [ ] `services/api_service.dart`：dio 单例、base URL 可配、JWT 注入、自动续期（401 时用 refresh token 换新）
-  - [ ] token 存本地安全存储
-  - [ ] 验收：登录、续期、续期失败跳登录页
+- [x] **T4-2 HTTP 层与鉴权**
+  - [x] `services/api_service.dart`：dio 单例、base URL 可配、JWT 注入、自动续期（401 时用 refresh token 换新，并发去重）
+  - [x] token 存本地安全存储（SharedPreferences）
+  - [x] 验收：登录、续期、续期失败跳登录页（AuthExpiredException → signedOut → root_gate）
   - 依赖决策：15、60、61
 
-- [ ] **T4-3 登录页与设置**
-  - [ ] 登录页：服务端地址 + 用户名 + 密码
-  - [ ] 设置页：服务端地址、主题（跟随系统/亮/暗）、退出登录
-  - [ ] 验收：首次使用填地址、主题切换持久化
+- [x] **T4-3 登录页与设置**
+  - [x] 登录页：服务端地址 + 用户名 + 密码
+  - [x] 设置页：服务端地址、主题（跟随系统/亮/暗）、退出登录
+  - [x] 验收：首次使用填地址、主题切换持久化
   - 依赖决策：58、60、61
 
-- [ ] **T4-4 目录浏览与导航**
-  - [ ] 桌面端：侧边栏常驻目录树 + 文件列表
-  - [ ] 移动端：单页内容区 + 左上角菜单唤出抽屉（上目录树、下功能入口）
-  - [ ] 面包屑导航、网格/列表视图切换、游标分页上拉加载
-  - [ ] 排序（名称/时间/大小，目录在前）
-  - [ ] 验收：桌面与移动布局、层级进出、视图切换、分页加载、排序
+- [x] **T4-4 目录浏览与导航**
+  - [x] 桌面端：侧边栏常驻目录树 + 文件列表
+  - [x] 移动端：单页内容区 + 左上角菜单唤出抽屉（上目录树、下功能入口）
+  - [x] 面包屑导航、网格/列表视图切换、游标分页上拉加载
+  - [x] 排序（名称/时间/大小，目录在前）
+  - [x] 验收：桌面与移动布局、层级进出、视图切换、分页加载、排序
   - 依赖决策：38、39、40、51、52、53、54
 
-- [ ] **T4-5 搜索**
-  - [ ] 搜索框：实时搜索（防抖 300ms）、符号语法提示（`#标签` `:类型` `"内容"`）
-  - [ ] 结果按类型分组（目录/图片/视频/文本/PDF/压缩包），目录可点击进入
-  - [ ] 验收：四类语法生效、组合条件 AND、分组展示、点击目录进入
+- [x] **T4-5 搜索**
+  - [x] 搜索框：实时搜索（防抖 300ms）、符号语法提示（`#标签` `:类型` `"内容"`）
+  - [x] 结果按类型分组（目录/图片/视频/文本/PDF/压缩包），目录可点击进入
+  - [x] 验收：四类语法生效、组合条件 AND、分组展示、点击目录进入
   - 依赖决策：29、30、41、68
 
 - [x] **T4-6 预览页**
