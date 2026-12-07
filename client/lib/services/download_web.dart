@@ -4,11 +4,16 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:web/web.dart' as web;
 
+import 'download_service.dart';
+
 /// Web 端由浏览器接管下载。
 bool get isBrowser => true;
 
 /// 浏览器下载不需要保存对话框。
 bool get needsPicker => false;
+
+/// Web 端不经过系统落位。
+bool get usesSystemSaver => false;
 
 /// 用 Blob 触发浏览器下载：接口需要鉴权头，无法直接交给 a 标签的 href。
 Future<void> saveInBrowser(String name, String mime, Uint8List bytes) async {
@@ -48,3 +53,26 @@ Future<int> fetchToFile(
 ) async {
   throw UnsupportedError('浏览器由下载行为接管，不写入本地文件');
 }
+
+/// Web 端不落盘，不应被调用。
+Future<TempFile> downloadToTemp(
+  Dio dio,
+  String url,
+  String fileName,
+  ProgressCallback? onProgress,
+) async {
+  throw UnsupportedError('浏览器由下载行为接管，不写入临时文件');
+}
+
+/// Web 端不落盘，不应被调用。
+Future<String?> saveTempFile(
+  TempFile temp, {
+  required String fileName,
+  required String mime,
+  required bool chooseLocation,
+}) async {
+  throw UnsupportedError('浏览器由下载行为接管，不需要系统落位');
+}
+
+/// Web 端没有临时文件。
+Future<void> deleteTemp(String path) async {}

@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 
 import '../models/resource.dart';
 import 'api_service.dart';
@@ -8,12 +7,21 @@ import 'download_stub.dart'
     if (dart.library.io) 'download_io.dart'
     if (dart.library.js_interop) 'download_web.dart' as platform;
 
-/// 用户取消了保存对话框。
+/// 用户取消了保存。
 class DownloadCanceledException implements Exception {
   const DownloadCanceledException();
 
   @override
   String toString() => '已取消下载';
+}
+
+/// 下载落位方式（决策 59）。
+enum DownloadTarget {
+  /// 默认位置：桌面弹保存框、移动端写系统下载目录、Web 交给浏览器。
+  defaultLocation,
+
+  /// 由用户指定位置（移动端的系统文件选择器）。
+  chooseLocation,
 }
 
 /// 下载结果。
@@ -23,28 +31,39 @@ class DownloadResult {
   /// 写入的字节数。
   final int bytes;
 
-  /// 落位路径；浏览器下载时为 null。
+  /// 落位位置；浏览器下载时为 null。
   final String? path;
 
   /// 是否由浏览器接管下载。
   final bool browserDownload;
 }
 
-/// 各平台的落位能力，抽出来便于替换与测试（决策 59）。
+/// 已下载到本地的临时文件。
+class TempFile {
+  const TempFile({required this.path, required this.bytes});
+
+  final String path;
+  final int bytes;
+}
+
+/// 各平台的落位能力，抽出来便于替换与测试。
 abstract class DownloadPlatform {
   /// 是否由浏览器接管下载。
   bool get isBrowser;
 
-  /// 是否需要弹保存对话框：桌面为 true，移动端为 false。
+  /// 桌面：下载前需要弹保存对话框。
   bool get needsPicker;
+
+  /// 移动端：先下到临时文件，再由系统写入下载目录或用户指定位置。
+  bool get usesSystemSaver;
 
   /// 弹保存对话框，用户取消时返回 null。
   Future<String?> pickSavePath(String suggestedName);
 
-  /// 移动端的默认落位路径。
+  /// 默认落位路径。
   Future<String> defaultSavePath(String fileName);
 
-  /// 流式下载到文件，返回写入字节数。
+  /// 流式下载到指定路径，返回写入字节数。
   Future<int> fetchToFile(
     Dio dio,
     String url,
@@ -54,6 +73,25 @@ abstract class DownloadPlatform {
 
   /// 交给浏览器下载。
   Future<void> saveInBrowser(String fileName, String mime, Uint8List bytes);
+
+  /// 下载到临时文件。
+  Future<TempFile> downloadToTemp(
+    Dio dio,
+    String url,
+    String fileName,
+    ProgressCallback? onProgress,
+  );
+
+  /// 把临时文件写入最终位置；用户取消返回 null。
+  Future<String?> saveTempFile(
+    TempFile temp, {
+    required String fileName,
+    required String mime,
+    required bool chooseLocation,
+  });
+
+  /// 清理临时文件。
+  Future<void> deleteTemp(String path);
 }
 
 /// 使用条件导入的系统实现。
@@ -65,6 +103,9 @@ class SystemDownloadPlatform implements DownloadPlatform {
 
   @override
   bool get needsPicker => platform.needsPicker;
+
+  @override
+  bool get usesSystemSaver => platform.usesSystemSaver;
 
   @override
   Future<String?> pickSavePath(String suggestedName) => platform.pickSavePath(suggestedName);
@@ -86,11 +127,37 @@ class SystemDownloadPlatform implements DownloadPlatform {
   Future<void> saveInBrowser(String fileName, String mime, Uint8List bytes) {
     return platform.saveInBrowser(fileName, mime, bytes);
   }
+
+  @override
+  Future<TempFile> downloadToTemp(
+    Dio dio,
+    String url,
+    String fileName,
+    ProgressCallback? onProgress,
+  ) {
+    return platform.downloadToTemp(dio, url, fileName, onProgress);
+  }
+
+  @override
+  Future<String?> saveTempFile(
+    TempFile temp, {
+    required String fileName,
+    required String mime,
+    required bool chooseLocation,
+  }) {
+    return platform.saveTempFile(
+      temp,
+      fileName: fileName,
+      mime: mime,
+      chooseLocation: chooseLocation,
+    );
+  }
+
+  @override
+  Future<void> deleteTemp(String path) => platform.deleteTemp(path);
 }
 
 /// 下载到本地。
-///
-/// Web 交给浏览器下载；桌面弹出保存对话框；移动端落到系统下载目录。
 class DownloadService {
   DownloadService(this._api, {DownloadPlatform? platform})
       : _platform = platform ?? const SystemDownloadPlatform();
@@ -98,9 +165,25 @@ class DownloadService {
   final ApiService _api;
   final DownloadPlatform _platform;
 
+  /// 是否可以让用户选择保存位置（移动端）。
+  bool get offersLocationChoice => _platform.usesSystemSaver;
+
   /// 下载指定资源，[onProgress] 用于界面进度。
   Future<DownloadResult> save(
     Resource resource, {
+    DownloadTarget target = DownloadTarget.defaultLocation,
+    ProgressCallback? onProgress,
+  }) async {
+    try {
+      return await _save(resource, target: target, onProgress: onProgress);
+    } on PlatformException catch (err) {
+      throw ApiException(err.message ?? '保存失败');
+    }
+  }
+
+  Future<DownloadResult> _save(
+    Resource resource, {
+    required DownloadTarget target,
     ProgressCallback? onProgress,
   }) async {
     final String name = resource.name;
@@ -117,20 +200,37 @@ class DownloadService {
       return DownloadResult(bytes: bytes.length, browserDownload: true);
     }
 
-    // 桌面弹保存对话框；移动端直接落到系统下载目录。
+    // 移动端：先下到临时文件，再交由系统写入最终位置。
+    if (_platform.usesSystemSaver) {
+      final TempFile temp = await _platform.downloadToTemp(_api.dio, path, name, onProgress);
+      try {
+        final String? location = await _platform.saveTempFile(
+          temp,
+          fileName: name,
+          mime: mimeOf(name),
+          chooseLocation: target == DownloadTarget.chooseLocation,
+        );
+        if (location == null) throw const DownloadCanceledException();
+        return DownloadResult(bytes: temp.bytes, path: location);
+      } finally {
+        await _platform.deleteTemp(temp.path);
+      }
+    }
+
+    // 桌面：弹保存对话框后流式写入。
     String? picked;
     if (_platform.needsPicker) {
       picked = await _platform.pickSavePath(name);
       if (picked == null) throw const DownloadCanceledException();
     }
 
-    final String target = picked ?? await _platform.defaultSavePath(name);
-    final int written = await _platform.fetchToFile(_api.dio, path, target, onProgress);
-    return DownloadResult(bytes: written, path: target);
+    final String finalPath = picked ?? await _platform.defaultSavePath(name);
+    final int written = await _platform.fetchToFile(_api.dio, path, finalPath, onProgress);
+    return DownloadResult(bytes: written, path: finalPath);
   }
 }
 
-/// 由扩展名推断 MIME，用于浏览器下载时给文件一个类型。
+/// 由扩展名推断 MIME，用于浏览器下载与系统落位时给文件一个类型。
 String mimeOf(String name) {
   final int dot = name.lastIndexOf('.');
   final String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';

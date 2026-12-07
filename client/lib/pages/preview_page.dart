@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -92,10 +93,71 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     setState(() => _fullscreen = fullscreen);
   }
 
-  /// 下载当前文件：Web 交给浏览器，桌面弹保存框，移动端落系统下载目录（决策 59）。
-  Future<void> _download() async {
+  /// 下载当前文件。
+  ///
+  /// 移动端先问位置：写系统下载目录，或用系统文件选择器指定任意目录。
+  /// 桌面直接弹保存框，Web 交给浏览器（决策 59）。
+  Future<void> _downloadPressed() async {
     if (_downloading) return;
 
+    final DownloadService service = DownloadService(ref.read(apiServiceProvider));
+    DownloadTarget target = DownloadTarget.defaultLocation;
+
+    if (service.offersLocationChoice) {
+      final DownloadTarget? choice = await _askTarget();
+      if (choice == null || !mounted) return;
+      target = choice;
+    }
+
+    await _download(target);
+  }
+
+  /// 移动端的保存位置选择。
+  Future<DownloadTarget?> _askTarget() {
+    final bool android = defaultTargetPlatform == TargetPlatform.android;
+
+    return showModalBottomSheet<DownloadTarget>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      _items[_index].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: Text(android ? '保存到下载目录' : '保存到「文件」'),
+              subtitle: Text(android ? '系统「下载」目录' : '应用文档目录，可在文件 App 中查看'),
+              onTap: () => Navigator.of(context).pop(DownloadTarget.defaultLocation),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('选择其他位置'),
+              subtitle: const Text('用系统文件选择器指定目录'),
+              onTap: () => Navigator.of(context).pop(DownloadTarget.chooseLocation),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _download(DownloadTarget target) async {
     final Resource resource = _items[_index];
     setState(() {
       _downloading = true;
@@ -105,6 +167,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     try {
       final DownloadResult result = await DownloadService(ref.read(apiServiceProvider)).save(
         resource,
+        target: target,
         onProgress: (int received, int total) {
           if (!mounted || total <= 0) return;
           setState(() => _downloadProgress = received / total);
@@ -113,7 +176,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
       if (!mounted) return;
       _notify(result.browserDownload ? '已交给浏览器下载' : '已保存到 ${result.path}');
     } on DownloadCanceledException {
-      // 用户取消保存对话框，不需要提示。
+      // 用户取消保存，不需要提示。
     } on ApiException catch (err) {
       if (mounted) _notify(err.message);
     } catch (err) {
@@ -172,7 +235,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                   IconButton(
                     icon: const Icon(Icons.download_outlined),
                     tooltip: '下载',
-                    onPressed: _download,
+                    onPressed: _downloadPressed,
                   ),
               ],
             )
