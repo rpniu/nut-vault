@@ -1,16 +1,21 @@
 // Package config 读取并校验服务端运行配置。
 //
-// 所有配置项来自环境变量，未设置或为空字符串时使用默认值。
-// 取值非法时返回错误并指明变量名，由入口决定终止启动，不做静默回退。
+// 配置来源有两处：.env 配置文件与进程环境变量，同名项以进程环境变量为准。
+// 两者均未设置或值为空字符串时使用默认值。取值非法时返回错误并指明变量名，
+// 由入口决定终止启动，不做静默回退。
 package config
 
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/joho/godotenv"
 )
 
 // 默认值。
@@ -20,6 +25,12 @@ const (
 	DefaultDBName      = "nutvault.db"
 	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB（决策 43）
 )
+
+// DefaultEnvFile 是默认的配置文件名，按进程工作目录解析。
+const DefaultEnvFile = ".env"
+
+// EnvFileEnv 是指定配置文件路径的环境变量名，只能取自进程环境变量。
+const EnvFileEnv = "NUTVAULT_ENV_FILE"
 
 // ChunkSize 是分片上传的分片大小，固定 5 MB（决策 73）。
 const ChunkSize int64 = 5 << 20
@@ -46,11 +57,65 @@ type Config struct {
 	// JWTSecretGenerated 标记密钥由进程随机生成，即未配置 NUTVAULT_JWT_SECRET。
 	// 此时进程重启后此前签发的 access token 全部失效，客户端需用 refresh token 续期。
 	JWTSecretGenerated bool
+	// EnvFile 是本次实际加载到的配置文件路径，未找到配置文件时为空。
+	EnvFile string
 }
 
-// Load 从进程环境变量读取配置。
+// Load 读取配置：先加载 .env 配置文件，再以进程环境变量覆盖同名项。
+//
+// 配置文件路径取自进程环境变量 NUTVAULT_ENV_FILE，未设置时为工作目录下的 .env。
+// 配置文件不存在时按未配置处理，不报错。
 func Load() (*Config, error) {
-	return load(os.LookupEnv)
+	envFile := os.Getenv(EnvFileEnv)
+	if envFile == "" {
+		envFile = DefaultEnvFile
+	}
+	return loadWithEnvFile(envFile, os.LookupEnv)
+}
+
+// loadWithEnvFile 解析指定配置文件，与给定的进程环境合并后读取配置。
+// 合并只作用于本次读取，不写入进程环境。进程环境中的空字符串按未设置处理，
+// 与配置项「空值视为未设置」的约定一致，因此不会屏蔽配置文件中的同名值。
+func loadWithEnvFile(path string, processEnv func(string) (string, bool)) (*Config, error) {
+	fileVars, loaded, err := readDotEnv(path)
+	if err != nil {
+		return nil, err
+	}
+
+	lookup := func(key string) (string, bool) {
+		if v, ok := processEnv(key); ok && v != "" {
+			return v, true
+		}
+		v, ok := fileVars[key]
+		return v, ok
+	}
+
+	cfg, err := load(lookup)
+	if err != nil {
+		return nil, err
+	}
+	if loaded {
+		cfg.EnvFile = path
+	}
+	return cfg, nil
+}
+
+// readDotEnv 解析 .env 格式的配置文件。文件不存在时返回 loaded 为 false 且不报错。
+func readDotEnv(path string) (vars map[string]string, loaded bool, err error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("打开配置文件 %s 失败: %w", path, err)
+	}
+	defer f.Close()
+
+	vars, err = godotenv.Parse(f)
+	if err != nil {
+		return nil, false, fmt.Errorf("解析配置文件 %s 失败: %w", path, err)
+	}
+	return vars, true, nil
 }
 
 // EnsureDirs 创建运行所需的数据目录，目录已存在时不报错。

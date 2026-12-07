@@ -2,6 +2,8 @@ module nutvault
 
 go 1.27.2
 
+require github.com/joho/godotenv v1.5.1
+
 require (
 	github.com/andybalholm/brotli v1.2.2 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect

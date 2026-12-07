@@ -176,6 +176,134 @@ func TestChunkSize(t *testing.T) {
 	}
 }
 
+// writeEnvFile 在临时目录写入配置文件并返回其路径。
+func writeEnvFile(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("写入配置文件失败: %v", err)
+	}
+	return path
+}
+
+func TestLoadWithEnvFile(t *testing.T) {
+	path := writeEnvFile(t, `
+# 监听端口
+PORT=9100
+NUTVAULT_DATA_DIR=/srv/nutvault
+NUTVAULT_DB=/var/lib/nutvault/meta.db
+NUTVAULT_MAX_UPLOAD_MB=512
+NUTVAULT_JWT_SECRET="file-secret"
+`)
+
+	cfg, err := loadWithEnvFile(path, envFrom(nil))
+	if err != nil {
+		t.Fatalf("loadWithEnvFile 返回错误: %v", err)
+	}
+
+	if cfg.Port != "9100" {
+		t.Errorf("Port = %q, 期望 9100", cfg.Port)
+	}
+	if cfg.DataDir != "/srv/nutvault" {
+		t.Errorf("DataDir = %q, 期望 /srv/nutvault", cfg.DataDir)
+	}
+	if cfg.DBPath != "/var/lib/nutvault/meta.db" {
+		t.Errorf("DBPath = %q, 期望 /var/lib/nutvault/meta.db", cfg.DBPath)
+	}
+	if cfg.MaxUploadBytes != 512<<20 {
+		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(512<<20))
+	}
+	if cfg.JWTSecret != "file-secret" {
+		t.Errorf("JWTSecret = %q, 期望 file-secret", cfg.JWTSecret)
+	}
+	if cfg.JWTSecretGenerated {
+		t.Error("配置文件已给出密钥时 JWTSecretGenerated 应为 false")
+	}
+	if cfg.EnvFile != path {
+		t.Errorf("EnvFile = %q, 期望 %q", cfg.EnvFile, path)
+	}
+}
+
+func TestProcessEnvOverridesEnvFile(t *testing.T) {
+	path := writeEnvFile(t, "PORT=9100\nNUTVAULT_JWT_SECRET=file-secret\n")
+
+	cfg, err := loadWithEnvFile(path, envFrom(map[string]string{"PORT": "9200"}))
+	if err != nil {
+		t.Fatalf("loadWithEnvFile 返回错误: %v", err)
+	}
+
+	if cfg.Port != "9200" {
+		t.Errorf("Port = %q, 期望进程环境变量 9200 覆盖配置文件", cfg.Port)
+	}
+	if cfg.JWTSecret != "file-secret" {
+		t.Errorf("JWTSecret = %q, 期望配置文件中的 file-secret 仍然生效", cfg.JWTSecret)
+	}
+}
+
+func TestEnvFileMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent.env")
+
+	cfg, err := loadWithEnvFile(path, envFrom(nil))
+	if err != nil {
+		t.Fatalf("配置文件不存在时不应报错，实际: %v", err)
+	}
+
+	if cfg.Port != DefaultPort {
+		t.Errorf("Port = %q, 期望默认值 %q", cfg.Port, DefaultPort)
+	}
+	if cfg.EnvFile != "" {
+		t.Errorf("EnvFile = %q, 期望为空", cfg.EnvFile)
+	}
+}
+
+func TestEnvFileInvalidLine(t *testing.T) {
+	path := writeEnvFile(t, "PORT\n")
+
+	if _, err := loadWithEnvFile(path, envFrom(nil)); err == nil {
+		t.Fatal("配置文件格式非法时应返回错误")
+	} else if !strings.Contains(err.Error(), path) {
+		t.Errorf("错误信息 %q 未指明配置文件 %q", err.Error(), path)
+	}
+}
+
+func TestEnvFileSyntax(t *testing.T) {
+	path := writeEnvFile(t, "# 注释行\n\nPORT=9300\nexport NUTVAULT_MAX_UPLOAD_MB='256'\n")
+
+	cfg, err := loadWithEnvFile(path, envFrom(nil))
+	if err != nil {
+		t.Fatalf("loadWithEnvFile 返回错误: %v", err)
+	}
+
+	if cfg.Port != "9300" {
+		t.Errorf("Port = %q, 期望 9300", cfg.Port)
+	}
+	if cfg.MaxUploadBytes != 256<<20 {
+		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(256<<20))
+	}
+}
+
+func TestLoadReadsEnvFileEnvVar(t *testing.T) {
+	path := writeEnvFile(t, "PORT=9400\n")
+
+	t.Setenv(EnvFileEnv, path)
+	// 置空同名进程环境变量，确保结果只受配置文件影响。
+	for _, key := range []string{"PORT", "NUTVAULT_DATA_DIR", "NUTVAULT_DB", "NUTVAULT_MAX_UPLOAD_MB", "NUTVAULT_JWT_SECRET"} {
+		t.Setenv(key, "")
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load 返回错误: %v", err)
+	}
+
+	if cfg.Port != "9400" {
+		t.Errorf("Port = %q, 期望 9400", cfg.Port)
+	}
+	if cfg.EnvFile != path {
+		t.Errorf("EnvFile = %q, 期望 %q", cfg.EnvFile, path)
+	}
+}
+
 func TestEnsureDirsCreatesAll(t *testing.T) {
 	root := t.TempDir()
 	cfg := &Config{

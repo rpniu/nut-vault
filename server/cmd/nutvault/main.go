@@ -65,6 +65,9 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("NutVault %s 监听 http://localhost%s", version, srv.Addr)
+		if cfg.EnvFile != "" {
+			log.Printf("已加载配置文件 %s", cfg.EnvFile)
+		}
 		log.Printf("数据目录 %s，元数据库 %s", cfg.DataDir, cfg.DBPath)
 		if cfg.JWTSecretGenerated {
 			log.Printf("未配置 NUTVAULT_JWT_SECRET，已生成随机密钥；进程重启后此前签发的 access token 全部失效")
