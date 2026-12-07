@@ -1,0 +1,297 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+
+import '../core/prefs.dart';
+import '../models/resource.dart';
+
+/// 接口错误。
+///
+/// 服务端的错误体为 `{"error": "..."}`，这里取出文案与状态码供界面展示。
+class ApiException implements Exception {
+  ApiException(this.message, {this.statusCode, this.payload});
+
+  final String message;
+  final int? statusCode;
+  final Map<String, dynamic>? payload;
+
+  @override
+  String toString() => message;
+}
+
+/// 登录态失效：续期失败或未登录，界面据此跳回登录页。
+class AuthExpiredException extends ApiException {
+  AuthExpiredException([super.message = '登录已过期，请重新登录'])
+      : super(statusCode: 401);
+}
+
+/// 与服务端通信的唯一入口。
+///
+/// 请求自动带上 access token；遇到 401 时用 refresh token 续期并重试一次，
+/// 并发请求同时 401 只续期一次。续期失败清空登录态并抛 [AuthExpiredException]。
+class ApiService {
+  ApiService(this._prefs)
+      : _dio = Dio(
+          BaseOptions(
+            baseUrl: _prefs.serverUrl,
+            connectTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 60),
+          ),
+        ),
+        _refreshDio = Dio(
+          BaseOptions(
+            baseUrl: _prefs.serverUrl,
+            connectTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 30),
+          ),
+        ) {
+    _dio.interceptors.add(_authInterceptor());
+  }
+
+  final Prefs _prefs;
+  final Dio _dio;
+
+  /// 续期专用：不带拦截器，避免续期请求自身触发续期。
+  final Dio _refreshDio;
+
+  Future<bool>? _refreshing;
+
+  /// 暴露给测试替换 HTTP 适配器。
+  Dio get dio => _dio;
+
+  /// 测试用：两个 dio 实例都替换为指定的 HTTP 适配器。
+  void useHttpClientAdapter(HttpClientAdapter adapter) {
+    _dio.httpClientAdapter = adapter;
+    _refreshDio.httpClientAdapter = adapter;
+  }
+
+  void close() {
+    _dio.close(force: true);
+    _refreshDio.close(force: true);
+  }
+
+  /// 切换服务端地址，设置页保存后调用。
+  void updateServerUrl(String url) {
+    final String normalized = normalizeBaseUrl(url);
+    _dio.options.baseUrl = normalized;
+    _refreshDio.options.baseUrl = normalized;
+  }
+
+  /// 去掉末尾斜杠，避免与接口路径拼成双斜杠。
+  static String normalizeBaseUrl(String url) {
+    final String trimmed = url.trim();
+    if (trimmed.endsWith('/')) {
+      return trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  // ---------------------------------------------------------------- 通用
+
+  /// GET 请求，返回解析后的 JSON。
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(path, queryParameters: query);
+      return response.data;
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  // ---------------------------------------------------------------- 认证
+
+  /// 登录并保存登录态，返回用户信息。
+  Future<User> login(String username, String password) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '/api/auth/login',
+        data: <String, dynamic>{'username': username, 'password': password},
+      );
+      final AuthTokens tokens = AuthTokens.fromJson(response.data as Map<String, dynamic>);
+      final User? user = tokens.user;
+      if (user == null) throw ApiException('登录响应缺少用户信息');
+      await _prefs.saveSession(tokens);
+      return user;
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  /// 退出登录：撤销服务端令牌并清空本地登录态。
+  Future<void> logout() async {
+    final String? refreshToken = _prefs.refreshToken;
+    try {
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _dio.post<dynamic>(
+          '/api/auth/logout',
+          data: <String, dynamic>{'refresh_token': refreshToken},
+        );
+      }
+    } on DioException {
+      // 服务端不可达也要清本地状态。
+    } finally {
+      await _prefs.clearSession();
+    }
+  }
+
+  /// 当前登录用户。
+  Future<User> me() async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>('/api/auth/me');
+      return User.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  /// 修改登录密码。
+  Future<void> changePassword(String oldPassword, String newPassword) async {
+    try {
+      await _dio.post<dynamic>(
+        '/api/auth/password',
+        data: <String, dynamic>{'old_password': oldPassword, 'new_password': newPassword},
+      );
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  /// 健康检查，用于设置页「测试连接」。
+  Future<ServerHealth> health() async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>('/api/health');
+      return ServerHealth.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  // ---------------------------------------------------------------- 内部
+
+  /// 注入令牌并在 401 时续期重试。
+  Interceptor _authInterceptor() {
+    return InterceptorsWrapper(
+      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
+        final String? token = _prefs.accessToken;
+        if (token != null && token.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $token';
+        }
+        handler.next(options);
+      },
+      onError: (DioException err, ErrorInterceptorHandler handler) async {
+        if (err.response?.statusCode != 401) {
+          handler.next(err);
+          return;
+        }
+
+        final String path = err.requestOptions.path;
+        if (path.startsWith('/api/auth/login') || path.startsWith('/api/auth/refresh')) {
+          // 登录与续期本身返回 401 时不重试，交给调用方处理。
+          handler.next(err);
+          return;
+        }
+
+        final bool refreshed = await _refreshAccessToken();
+        if (!refreshed) {
+          handler.reject(
+            DioException(
+              requestOptions: err.requestOptions,
+              response: err.response,
+              type: DioExceptionType.badResponse,
+              error: AuthExpiredException(),
+            ),
+          );
+          return;
+        }
+
+        // 流式请求（上传）无法安全重放，交回调用方重新发起。
+        if (err.requestOptions.data is Stream || err.requestOptions.data is FormData) {
+          handler.reject(err);
+          return;
+        }
+
+        try {
+          handler.resolve(await _retry(err.requestOptions));
+        } on DioException catch (retryError) {
+          handler.next(retryError);
+        }
+      },
+    );
+  }
+
+  /// 用 refresh token 换新令牌，并发调用只执行一次。
+  Future<bool> _refreshAccessToken() {
+    final Future<bool>? running = _refreshing;
+    if (running != null) return running;
+
+    final Future<bool> future = _doRefresh();
+    _refreshing = future;
+    return future.whenComplete(() {
+      _refreshing = null;
+    });
+  }
+
+  Future<bool> _doRefresh() async {
+    final String? refreshToken = _prefs.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) return false;
+
+    try {
+      final Response<dynamic> response = await _refreshDio.post<dynamic>(
+        '/api/auth/refresh',
+        data: <String, dynamic>{'refresh_token': refreshToken},
+      );
+      final AuthTokens tokens = AuthTokens.fromJson(response.data as Map<String, dynamic>);
+      await _prefs.saveSession(tokens);
+      return true;
+    } on DioException {
+      await _prefs.clearSession();
+      return false;
+    }
+  }
+
+  Future<Response<dynamic>> _retry(RequestOptions options) {
+    return _dio.request<dynamic>(
+      options.path,
+      data: options.data,
+      queryParameters: options.queryParameters,
+      options: Options(
+        method: options.method,
+        headers: Map<String, dynamic>.from(options.headers),
+        responseType: options.responseType,
+        contentType: options.contentType,
+        followRedirects: options.followRedirects,
+        validateStatus: options.validateStatus,
+        receiveDataWhenStatusError: options.receiveDataWhenStatusError,
+      ),
+    );
+  }
+
+  /// 把 dio 异常转换为带服务端文案的 [ApiException]。
+  static ApiException toApiException(DioException err) {
+    final Object? cause = err.error;
+    if (cause is ApiException) return cause;
+
+    final Response<dynamic>? response = err.response;
+    if (response != null) {
+      final Object? data = response.data;
+      String message = '请求失败（${response.statusCode}）';
+      Map<String, dynamic>? payload;
+      if (data is Map<String, dynamic>) {
+        payload = data;
+        final Object? errorText = data['error'];
+        if (errorText is String && errorText.isNotEmpty) message = errorText;
+      }
+      return ApiException(message, statusCode: response.statusCode, payload: payload);
+    }
+
+    if (err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.receiveTimeout ||
+        err.type == DioExceptionType.sendTimeout) {
+      return ApiException('请求超时，请检查网络与服务端状态');
+    }
+    if (err.type == DioExceptionType.connectionError) {
+      return ApiException('无法连接服务端，请检查地址与网络');
+    }
+    return ApiException(err.message ?? '网络错误');
+  }
+}

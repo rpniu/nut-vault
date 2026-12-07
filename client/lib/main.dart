@@ -1,12 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/prefs.dart';
 import 'core/theme.dart';
 import 'pages/home_page.dart';
+import 'services/providers.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: NutVaultApp()));
+  final SharedPreferences sharedPrefs = await SharedPreferences.getInstance();
+
+  runApp(
+    ProviderScope(
+      overrides: [prefsProvider.overrideWithValue(Prefs(sharedPrefs))],
+      child: const NutVaultApp(),
+    ),
+  );
 }
 
 /// 应用根组件：主题与路由入口。

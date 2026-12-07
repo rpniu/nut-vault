@@ -16,6 +16,7 @@ class PrefsKeys {
   static const String serverUrl = 'server_url';
   static const String accessToken = 'access_token';
   static const String refreshToken = 'refresh_token';
+  static const String user = 'user';
   static const String themeMode = 'theme_mode';
 }
 

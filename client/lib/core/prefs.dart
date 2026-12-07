@@ -1,0 +1,93 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/resource.dart';
+import 'constants.dart';
+
+/// 本地持久化的配置与登录态。
+///
+/// 服务端地址、令牌与主题都存 SharedPreferences：管理的是登录态而非敏感凭证，
+/// 与任务卡选定的依赖一致；换成系统级安全存储只需替换这一层。
+class Prefs {
+  Prefs(this._prefs);
+
+  final SharedPreferences _prefs;
+
+  /// 服务端地址，未配置时返回默认值。
+  String get serverUrl {
+    final String? value = _prefs.getString(PrefsKeys.serverUrl);
+    if (value == null || value.trim().isEmpty) return kDefaultServerUrl;
+    return value.trim();
+  }
+
+  Future<void> setServerUrl(String url) {
+    return _prefs.setString(PrefsKeys.serverUrl, url.trim());
+  }
+
+  String? get accessToken => _prefs.getString(PrefsKeys.accessToken);
+
+  String? get refreshToken => _prefs.getString(PrefsKeys.refreshToken);
+
+  /// 本地是否持有完整的登录态。
+  bool get hasSession {
+    final String? access = accessToken;
+    final String? refresh = refreshToken;
+    return access != null && access.isNotEmpty && refresh != null && refresh.isNotEmpty;
+  }
+
+  /// 缓存的登录用户，未登录时为 null。
+  User? get user {
+    final String? raw = _prefs.getString(PrefsKeys.user);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return User.fromJson(decoded);
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  /// 保存登录响应中的令牌与用户。
+  Future<void> saveSession(AuthTokens tokens) async {
+    await _prefs.setString(PrefsKeys.accessToken, tokens.accessToken);
+    await _prefs.setString(PrefsKeys.refreshToken, tokens.refreshToken);
+
+    final User? current = tokens.user;
+    if (current != null) {
+      await _prefs.setString(
+        PrefsKeys.user,
+        jsonEncode(<String, Object>{'id': current.id, 'username': current.username, 'role': current.role}),
+      );
+    }
+  }
+
+  Future<void> clearSession() async {
+    await _prefs.remove(PrefsKeys.accessToken);
+    await _prefs.remove(PrefsKeys.refreshToken);
+    await _prefs.remove(PrefsKeys.user);
+  }
+
+  /// 主题模式，默认跟随系统。
+  ThemeMode get themeMode {
+    switch (_prefs.getString(PrefsKeys.themeMode)) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
+    }
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) {
+    final String value = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    return _prefs.setString(PrefsKeys.themeMode, value);
+  }
+}
