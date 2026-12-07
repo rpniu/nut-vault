@@ -6,6 +6,7 @@ import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/providers.dart';
+import '../widgets/preview/archive_preview.dart';
 import '../widgets/preview/image_preview.dart';
 import '../widgets/preview/pdf_preview.dart';
 import '../widgets/preview/text_preview.dart';
@@ -136,8 +137,9 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     if (resource.kind == 'pdf') {
       return PdfPreview(resource: resource);
     }
-
-    // 压缩包与加密文件在后续步骤接入。
+    if (resource.kind == 'archive') {
+      return ArchivePreview(resource: resource);
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

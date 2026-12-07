@@ -153,6 +153,45 @@ class ApiService {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// 列出压缩包目录树；加密包未给密码时服务端返回 400「需要密码」（决策 19、22）。
+  Future<ArchiveInfo> listArchive(String id, {String? password}) async {
+    final dynamic data = await get(
+      '/api/resources/$id/archive',
+      query: <String, dynamic>{
+        if (password != null && password.isNotEmpty) 'password': password,
+      },
+    );
+    return ArchiveInfo.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// 压缩包内条目的内容 URL，供图片直接加载。
+  String archiveEntryUrl(String id, String entryPath, {String? password}) {
+    final String query = Uri(
+      queryParameters: <String, String>{
+        'path': entryPath,
+        if (password != null && password.isNotEmpty) 'password': password,
+      },
+    ).query;
+    return '$baseUrl/api/resources/$id/archive/entry?$query';
+  }
+
+  /// 读取压缩包内文本条目的内容。
+  Future<String> fetchArchiveEntryText(String id, String entryPath, {String? password}) async {
+    try {
+      final Response<List<int>> response = await _dio.get<List<int>>(
+        '/api/resources/$id/archive/entry',
+        queryParameters: <String, dynamic>{
+          'path': entryPath,
+          if (password != null && password.isNotEmpty) 'password': password,
+        },
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return utf8.decode(response.data ?? const <int>[], allowMalformed: true);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
   /// 资源详情。
   Future<Resource> getResource(String id) async {
     final dynamic data = await get('/api/resources/$id');

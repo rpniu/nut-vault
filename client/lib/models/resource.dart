@@ -175,3 +175,59 @@ class ServerHealth {
     );
   }
 }
+
+
+/// 压缩包内的一个条目。
+class ArchiveEntryInfo {
+  const ArchiveEntryInfo({
+    required this.name,
+    required this.size,
+    required this.isDir,
+    this.modifiedAt,
+  });
+
+  final String name;
+  final int size;
+  final bool isDir;
+  final DateTime? modifiedAt;
+
+  factory ArchiveEntryInfo.fromJson(Map<String, dynamic> json) {
+    return ArchiveEntryInfo(
+      name: json['name'] as String? ?? '',
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      isDir: json['is_dir'] as bool? ?? false,
+      modifiedAt: parseTime(json['modified_at']),
+    );
+  }
+}
+
+/// 压缩包的目录树。
+class ArchiveInfo {
+  const ArchiveInfo({
+    required this.format,
+    required this.encrypted,
+    required this.entries,
+    required this.totalEntries,
+    required this.uncompressedSize,
+  });
+
+  /// 取值 zip、7z、rar。
+  final String format;
+  final bool encrypted;
+  final List<ArchiveEntryInfo> entries;
+  final int totalEntries;
+  final int uncompressedSize;
+
+  factory ArchiveInfo.fromJson(Map<String, dynamic> json) {
+    return ArchiveInfo(
+      format: json['format'] as String? ?? '',
+      encrypted: json['encrypted'] as bool? ?? false,
+      entries: (json['entries'] as List<dynamic>?)
+              ?.map((e) => ArchiveEntryInfo.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      totalEntries: (json['total_entries'] as num?)?.toInt() ?? 0,
+      uncompressedSize: (json['uncompressed_size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}

@@ -141,9 +141,40 @@ void main() {
     expect(find.byType(VideoPreview), findsOneWidget);
   });
 
-  testWidgets('压缩包暂显示占位说明', (WidgetTester tester) async {
+  testWidgets('压缩包列出条目并可预览内部文本', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
-    final ApiService api = buildPreviewApi(prefs, '', <String>[]);
+    final ApiService api = ApiService(prefs);
+    api.useHttpClientAdapter(
+      MockAdapter((options) async {
+        if (options.path == '/api/resources') {
+          return jsonBody(<String, Object?>{
+            'items': <Object>[], 'next_cursor': null, 'has_more': false, 'total': 0,
+          }, 200);
+        }
+        if (options.path.endsWith('/archive')) {
+          return jsonBody(<String, Object?>{
+            'format': 'zip',
+            'encrypted': false,
+            'entries': <Object>[
+              <String, Object?>{'name': 'docs/readme.md', 'size': 12, 'is_dir': false},
+              <String, Object?>{'name': 'a.png', 'size': 100, 'is_dir': false},
+            ],
+            'total_entries': 2,
+            'uncompressed_size': 112,
+          }, 200);
+        }
+        if (options.path.endsWith('/archive/entry')) {
+          return ResponseBody.fromString(
+            'hello archive',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>['text/plain; charset=utf-8'],
+            },
+          );
+        }
+        return jsonBody(<String, Object?>{'error': 'unexpected ${options.path}'}, 404);
+      }),
+    );
 
     final Resource archive = Resource(
       id: 'z1', type: 'file', name: 'pack.zip', path: '/pack.zip', parentPath: '/', kind: 'archive', size: 1024,
@@ -151,7 +182,43 @@ void main() {
 
     await pumpPreview(tester, api, prefs, archive);
 
-    expect(find.text('该类型的预览将在后续接入'), findsOneWidget);
-    expect(find.textContaining('压缩包'), findsWidgets);
+    expect(find.text('docs/readme.md'), findsWidgets);
+    expect(find.textContaining('ZIP · 2 项'), findsOneWidget);
+
+    // 点击文本条目就地预览。
+    await tester.tap(find.text('docs/readme.md').first);
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('hello archive'), findsOneWidget);
+  });
+
+  testWidgets('加密压缩包先要求输入密码', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = ApiService(prefs);
+    api.useHttpClientAdapter(
+      MockAdapter((options) async {
+        if (options.path == '/api/resources') {
+          return jsonBody(<String, Object?>{
+            'items': <Object>[], 'next_cursor': null, 'has_more': false, 'total': 0,
+          }, 200);
+        }
+        // 未提供密码时返回契约规定的 400。
+        return jsonBody(<String, Object?>{'error': '需要密码'}, 400);
+      }),
+    );
+
+    final Resource archive = Resource(
+      id: 'z2', type: 'file', name: 'secret.zip', path: '/secret.zip', parentPath: '/',
+      kind: 'archive', size: 1024, encrypted: true,
+    );
+
+    await pumpPreview(tester, api, prefs, archive);
+
+    expect(find.text('需要密码'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '密码'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '打开'), findsOneWidget);
   });
 }
