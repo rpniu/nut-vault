@@ -198,6 +198,38 @@ class ApiService {
     return Resource.fromJson(data as Map<String, dynamic>);
   }
 
+  // ---------------------------------------------------------------- 密码托管
+
+  /// 取出托管的密码密文；未托管时返回 null（决策 21、67）。
+  Future<Map<String, dynamic>?> getSecret(String resourceId) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>('/api/resources/$resourceId/secret');
+      final Object? data = response.data;
+      return data is Map<String, dynamic> ? data : null;
+    } on DioException catch (err) {
+      if (err.response?.statusCode == 404) return null;
+      throw toApiException(err);
+    }
+  }
+
+  /// 保存托管的密码密文，服务端只存密文。
+  Future<void> putSecret(String resourceId, Map<String, dynamic> envelope) async {
+    try {
+      await _dio.put<void>('/api/resources/$resourceId/secret', data: envelope);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  /// 删除托管的密码。
+  Future<void> deleteSecret(String resourceId) async {
+    try {
+      await _dio.delete<void>('/api/resources/$resourceId/secret');
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
   /// GET 请求，返回解析后的 JSON。
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     try {
@@ -221,6 +253,8 @@ class ApiService {
       final User? user = tokens.user;
       if (user == null) throw ApiException('登录响应缺少用户信息');
       await _prefs.saveSession(tokens);
+      // 密码只留在内存，供密码托管派生密钥；不写入本地存储。
+      _prefs.sessionPassword = password;
       return user;
     } on DioException catch (err) {
       throw toApiException(err);

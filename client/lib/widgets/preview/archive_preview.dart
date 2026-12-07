@@ -5,6 +5,7 @@ import '../../format/display.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
 import '../../services/providers.dart';
+import '../../services/secret_service.dart';
 
 /// 压缩包预览：左侧目录树、右侧就地预览，加密包先输密码（决策 19、22、66、67）。
 class ArchivePreview extends ConsumerStatefulWidget {
@@ -26,6 +27,12 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
   bool _needPassword = false;
   bool _loading = true;
 
+  /// 是否把密码加密后托管到服务端（决策 67）。
+  bool _remember = true;
+
+  /// 密码已托管，用于在信息栏标注。
+  bool _remembered = false;
+
   static const Set<String> _textExtensions = <String>{
     'txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'log', 'csv', 'ini', 'xml', 'html', 'css', 'js', 'dart', 'go', 'py',
   };
@@ -34,7 +41,7 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
   @override
   void initState() {
     super.initState();
-    _load();
+    Future<void>.microtask(_unlock);
   }
 
   @override
@@ -43,7 +50,26 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
     super.dispose();
   }
 
-  Future<void> _load({String? password}) async {
+  /// 先进托管取密码自动填入，取不到再列目录（加密包会转入手动输入）。
+  Future<void> _unlock() async {
+    final String? loginPassword = ref.read(prefsProvider).sessionPassword;
+    if (loginPassword != null && loginPassword.isNotEmpty) {
+      try {
+        final String? saved = await SecretService(ref.read(apiServiceProvider))
+            .recall(widget.resource.id, loginPassword: loginPassword);
+        if (saved != null && saved.isNotEmpty) {
+          _remembered = true;
+          await _load(password: saved, fromBackup: true);
+          return;
+        }
+      } on ApiException {
+        // 托管读取失败不影响手动输入。
+      }
+    }
+    await _load();
+  }
+
+  Future<void> _load({String? password, bool fromBackup = false}) async {
     setState(() {
       _loading = true;
       _error = null;
@@ -60,6 +86,11 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
         _loading = false;
         _selected = null;
       });
+
+      // 手动输入且勾选了记住时，把密码加密后托管到服务端。
+      if (!fromBackup && attempt != null && attempt.isNotEmpty && _remember && !_remembered) {
+        await _saveSecret(attempt);
+      }
     } on ApiException catch (err) {
       if (!mounted) return;
       setState(() {
@@ -67,6 +98,26 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
         _error = err.message;
         _needPassword = err.statusCode == 400 || err.statusCode == 403;
       });
+    }
+  }
+
+  /// 用本次会话的登录密码派生密钥加密后上传，服务端只存密文。
+  Future<void> _saveSecret(String resourcePassword) async {
+    final String? loginPassword = ref.read(prefsProvider).sessionPassword;
+    if (loginPassword == null || loginPassword.isEmpty) return;
+
+    try {
+      await SecretService(ref.read(apiServiceProvider)).remember(
+        widget.resource.id,
+        resourcePassword: resourcePassword,
+        loginPassword: loginPassword,
+      );
+      if (mounted) setState(() => _remembered = true);
+    } on ApiException catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('密码托管失败：${err.message}')),
+      );
     }
   }
 
@@ -98,7 +149,8 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
           color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
           child: Text(
             '${info.format.toUpperCase()} · ${info.totalEntries} 项 · ${formatBytes(info.uncompressedSize)}'
-            '${info.encrypted ? ' · 已解密' : ''}',
+            '${info.encrypted ? ' · 已解密' : ''}'
+            '${_remembered ? ' · 密码已托管' : ''}',
             style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
@@ -153,7 +205,9 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
                 decoration: const InputDecoration(labelText: '密码'),
                 onSubmitted: (String value) => _load(password: value),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 4),
+              _rememberToggle(),
+              const SizedBox(height: 8),
               FilledButton(
                 onPressed: () => _load(password: _passwordController.text),
                 child: const Text('打开'),
@@ -161,6 +215,25 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// 记住密码的开关。没有本次会话的登录密码时无法托管，直接禁用并说明原因。
+  Widget _rememberToggle() {
+    final bool usable =
+        ref.read(prefsProvider).sessionPassword?.isNotEmpty ?? false;
+
+    return CheckboxListTile(
+      value: _remember && usable,
+      onChanged: usable ? (bool? value) => setState(() => _remember = value ?? false) : null,
+      controlAffinity: ListTileControlAffinity.leading,
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: const Text('记住密码'),
+      subtitle: Text(
+        usable ? '密码加密后存到服务端，换设备可自动填入' : '需要重新登录才能托管密码',
+        style: const TextStyle(fontSize: 12),
       ),
     );
   }

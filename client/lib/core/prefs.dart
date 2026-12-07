@@ -15,6 +15,11 @@ class Prefs {
 
   final SharedPreferences _prefs;
 
+  /// 本次会话的登录密码，只驻留内存，用于派生密码托管的密钥（决策 67）。
+  ///
+  /// 不落盘：进程退出或重新登录后需要重新输入，这是托管方案的安全前提。
+  String? sessionPassword;
+
   /// 服务端地址，未配置时返回默认值。
   String get serverUrl {
     final String? value = _prefs.getString(PrefsKeys.serverUrl);
@@ -65,6 +70,7 @@ class Prefs {
   }
 
   Future<void> clearSession() async {
+    sessionPassword = null;
     await _prefs.remove(PrefsKeys.accessToken);
     await _prefs.remove(PrefsKeys.refreshToken);
     await _prefs.remove(PrefsKeys.user);
