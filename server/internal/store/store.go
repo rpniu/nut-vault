@@ -80,6 +80,40 @@ var schema = []string{
 		content,
 		tokenize = 'trigram'
 	)`,
+
+	// 分片上传会话（决策 44、73）。分片文件存放在数据目录的 .uploads/<upload_id>/ 下，
+	// 本表只保存会话元数据。
+	`CREATE TABLE IF NOT EXISTS upload_sessions (
+		upload_id    TEXT PRIMARY KEY,
+		filename     TEXT NOT NULL,
+		target_path  TEXT NOT NULL,
+		size         INTEGER NOT NULL,
+		total_chunks INTEGER NOT NULL,
+		on_conflict  TEXT NOT NULL,
+		hash         TEXT NOT NULL DEFAULT '',
+		user_id      INTEGER NOT NULL,
+		username     TEXT NOT NULL,
+		created_at   TEXT NOT NULL,
+		expires_at   TEXT NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_upload_sessions_expires ON upload_sessions(expires_at)`,
+
+	// 待审核文件（决策 56、74）。普通用户上传的文件完整落盘到 .pending/，
+	// 审核通过后移入正式目录并入库。
+	`CREATE TABLE IF NOT EXISTS pending_items (
+		id          TEXT PRIMARY KEY,
+		name        TEXT NOT NULL,
+		target_path TEXT NOT NULL,
+		size        INTEGER NOT NULL,
+		kind        TEXT NOT NULL,
+		mime        TEXT NOT NULL,
+		hash        TEXT NOT NULL,
+		storage_name TEXT NOT NULL,
+		uploader_id INTEGER NOT NULL,
+		uploader    TEXT NOT NULL,
+		uploaded_at TEXT NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_pending_items_uploaded ON pending_items(uploaded_at)`,
 }
 
 // Open 打开或创建元数据库，并执行建表迁移。

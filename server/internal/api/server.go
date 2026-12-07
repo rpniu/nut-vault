@@ -6,9 +6,11 @@ package api
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"nutvault/internal/auth"
 	"nutvault/internal/config"
+	"nutvault/internal/model"
 	"nutvault/internal/store"
 )
 
@@ -19,16 +21,22 @@ type Server struct {
 	auth    *auth.Service
 	version string
 	mux     *http.ServeMux
+	// now 返回当前时间，测试可注入。
+	now func() time.Time
+	// freeSpace 返回指定路径所在卷的可用字节数，测试可注入。
+	freeSpace func(path string) (uint64, error)
 }
 
 // New 创建接口层实例并注册路由。
 func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) *Server {
 	s := &Server{
-		cfg:     cfg,
-		store:   st,
-		auth:    au,
-		version: version,
-		mux:     http.NewServeMux(),
+		cfg:       cfg,
+		store:     st,
+		auth:      au,
+		version:   version,
+		mux:       http.NewServeMux(),
+		now:       model.Now,
+		freeSpace: diskFree,
 	}
 	s.routes()
 	return s
@@ -52,6 +60,16 @@ func (s *Server) routes() {
 	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))
 	s.mux.Handle("DELETE /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteResource)))
 	s.mux.Handle("POST /api/resources/batch", s.adminOnly(http.HandlerFunc(s.handleBatchResources)))
+	s.mux.Handle("GET /api/pending", s.adminOnly(http.HandlerFunc(s.handleListPending)))
+	s.mux.Handle("POST /api/pending/{id}/approve", s.adminOnly(http.HandlerFunc(s.handleApprovePending)))
+	s.mux.Handle("POST /api/pending/{id}/reject", s.adminOnly(http.HandlerFunc(s.handleRejectPending)))
+
+	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
+	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))
+	s.mux.Handle("PUT /api/uploads/{upload_id}/chunks/{index}", s.authenticated(http.HandlerFunc(s.handleUploadChunk)))
+	s.mux.Handle("GET /api/uploads/{upload_id}", s.authenticated(http.HandlerFunc(s.handleUploadStatus)))
+	s.mux.Handle("POST /api/uploads/{upload_id}/complete", s.authenticated(http.HandlerFunc(s.handleCompleteUpload)))
+	s.mux.Handle("DELETE /api/uploads/{upload_id}", s.authenticated(http.HandlerFunc(s.handleCancelUpload)))
 
 	// 兜底：未注册的路径返回统一的 JSON 错误体。
 	s.mux.HandleFunc("/", s.notFound)

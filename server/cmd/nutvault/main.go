@@ -22,7 +22,11 @@ import (
 // 构建时可通过 -ldflags "-X main.version=x.y.z" 覆盖。
 var version = "0.1.0"
 
-const shutdownTimeout = 10 * time.Second
+const (
+	shutdownTimeout = 10 * time.Second
+	// uploadCleanupInterval 是过期上传会话的清理间隔（决策 73）。
+	uploadCleanupInterval = time.Hour
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -56,15 +60,43 @@ func run() error {
 		return fmt.Errorf("初始化管理员账号失败: %w", err)
 	}
 
+	apiSrv := api.New(cfg, st, authSvc, version)
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           api.New(cfg, st, authSvc, version).Handler(),
+		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	// 收到 SIGINT 或 SIGTERM 后停止接收新请求，等待在途请求处理完毕再退出。
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 过期上传会话在启动时清理一次，之后按固定间隔在后台清理（决策 73）。
+	go func() {
+		cleanup := func() {
+			cleaned, err := apiSrv.CleanupExpiredUploads(context.Background())
+			if err != nil {
+				log.Printf("清理过期上传会话失败: %v", err)
+				return
+			}
+			if cleaned > 0 {
+				log.Printf("已清理 %d 个过期上传会话", cleaned)
+			}
+		}
+
+		cleanup()
+		ticker := time.NewTicker(uploadCleanupInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cleanup()
+			}
+		}
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {

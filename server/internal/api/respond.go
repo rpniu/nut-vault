@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 )
 
 // maxJSONBody 是 JSON 请求体的体积上限。
@@ -45,4 +46,20 @@ func decodeJSON(r *http.Request, dst any) error {
 		return errors.New("请求体不是合法的 JSON")
 	}
 	return nil
+}
+
+// formatBytes 以 GB 或 MB 为单位格式化字节数，用于错误文案。
+func formatBytes(n int64) string {
+	const (
+		mb = 1 << 20
+		gb = 1 << 30
+	)
+	switch {
+	case n >= gb:
+		return strconv.FormatFloat(float64(n)/gb, 'f', -1, 64) + "GB"
+	case n >= mb:
+		return strconv.FormatFloat(float64(n)/mb, 'f', -1, 64) + "MB"
+	default:
+		return strconv.FormatInt(n, 10) + "B"
+	}
 }

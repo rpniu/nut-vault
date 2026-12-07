@@ -27,11 +27,18 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
+	pendingCount, _, err := s.store.CountPending(r.Context())
+	if err != nil {
+		log.Printf("统计待审核数量失败: %v", err)
+		writeError(w, http.StatusInternalServerError, msgInternal)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, healthResponse{
 		Status:         "ok",
 		Version:        s.version,
 		ResourceCount:  resourceCount,
+		PendingCount:   pendingCount,
 		MaxUploadBytes: s.cfg.MaxUploadBytes,
 		ChunkSize:      config.ChunkSize,
 	})
