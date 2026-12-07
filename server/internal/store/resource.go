@@ -371,6 +371,49 @@ func (s *Store) CountChildren(ctx context.Context, parentPath string) (int, erro
 	return n, nil
 }
 
+// ResourceStats 是资源库的整体统计。
+type ResourceStats struct {
+	// Total 是未删除的资源总数（含目录）。
+	Total int
+	// TotalSize 是未删除资源的占用字节数。
+	TotalSize int64
+	// ByKind 是各类别文件数量，不含目录。
+	ByKind map[string]int
+}
+
+// ResourceStats 统计未删除资源的数量、占用与类别分布。
+func (s *Store) ResourceStats(ctx context.Context) (*ResourceStats, error) {
+	stats := &ResourceStats{ByKind: map[string]int{}}
+
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(size), 0) FROM resources WHERE deleted_at IS NULL`).
+		Scan(&stats.Total, &stats.TotalSize); err != nil {
+		return nil, fmt.Errorf("统计资源失败: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT kind, COUNT(*) FROM resources
+		 WHERE deleted_at IS NULL AND type = 'file' AND kind <> ''
+		 GROUP BY kind`)
+	if err != nil {
+		return nil, fmt.Errorf("统计类别分布失败: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var kind string
+		var count int
+		if err := rows.Scan(&kind, &count); err != nil {
+			return nil, fmt.Errorf("扫描类别分布失败: %w", err)
+		}
+		stats.ByKind[kind] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历类别分布失败: %w", err)
+	}
+	return stats, nil
+}
+
 // CountActive 统计未删除的资源总数（含目录），用于健康检查与统计页。
 func (s *Store) CountActive(ctx context.Context) (int, error) {
 	var n int

@@ -28,6 +28,8 @@ type Server struct {
 	now func() time.Time
 	// freeSpace 返回指定路径所在卷的可用字节数，测试可注入。
 	freeSpace func(path string) (uint64, error)
+	// diskUsage 返回指定路径所在卷的总字节数与可用字节数，测试可注入。
+	diskUsage func(path string) (total, free uint64, err error)
 	// consistency 缓存最近一次一致性扫描的结果。
 	consistency consistencyState
 }
@@ -43,6 +45,7 @@ func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) 
 		mux:       http.NewServeMux(),
 		now:       model.Now,
 		freeSpace: diskFree,
+		diskUsage: diskUsage,
 	}
 	s.routes()
 	return s
@@ -83,6 +86,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/consistency/diff", s.adminOnly(http.HandlerFunc(s.handleConsistencyDiff)))
 	s.mux.Handle("POST /api/consistency/resolve", s.adminOnly(http.HandlerFunc(s.handleConsistencyResolve)))
 	s.mux.Handle("GET /api/audit", s.adminOnly(http.HandlerFunc(s.handleListAudit)))
+	s.mux.Handle("GET /api/stats", s.adminOnly(http.HandlerFunc(s.handleStats)))
+	s.mux.Handle("GET /api/users", s.adminOnly(http.HandlerFunc(s.handleListUsers)))
+	s.mux.Handle("POST /api/users", s.adminOnly(http.HandlerFunc(s.handleCreateUser)))
+	s.mux.Handle("PATCH /api/users/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateUser)))
+	s.mux.Handle("DELETE /api/users/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteUser)))
 
 	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
 	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))

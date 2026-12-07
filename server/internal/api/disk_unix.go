@@ -9,13 +9,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// diskFree 返回 path 所在文件系统的可用字节数。
-func diskFree(path string) (uint64, error) {
+// diskUsage 返回 path 所在文件系统的总字节数与可用字节数。
+func diskUsage(path string) (total, free uint64, err error) {
 	var stat unix.Statfs_t
 	if err := unix.Statfs(path, &stat); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return uint64(stat.Bavail) * uint64(stat.Bsize), nil
+	blockSize := uint64(stat.Bsize)
+	return uint64(stat.Blocks) * blockSize, uint64(stat.Bavail) * blockSize, nil
 }
 
 // isDiskFull 判断错误是否为磁盘空间不足。
