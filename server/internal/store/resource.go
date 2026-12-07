@@ -1,0 +1,299 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"nutvault/internal/model"
+)
+
+// Create 插入一条资源记录及其标签，并同步全文索引。
+//
+// 目标路径已存在未删除资源时返回 ErrConflict。内容索引此时为空，
+// 纯文本文件由调用方随后通过 SetContent 写入。
+func (s *Store) Create(ctx context.Context, r *model.Resource) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	taken, err := pathTaken(ctx, tx, r.Path, "")
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrConflict
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO resources (id, type, name, path, parent_path, kind, mime, size, hash,
+			encrypted, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, string(r.Type), r.Name, r.Path, r.ParentPath, string(r.Kind), r.MIME,
+		r.Size, r.Hash, boolToInt(r.Encrypted),
+		model.FormatTime(r.CreatedAt), model.FormatTime(r.UpdatedAt),
+	)
+	if err != nil {
+		return fmt.Errorf("插入资源失败: %w", err)
+	}
+
+	if err := replaceTags(ctx, tx, r.ID, r.Tags); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// GetByID 按 ID 读取未删除的资源。
+func (s *Store) GetByID(ctx context.Context, id string) (*model.Resource, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+resourceColumns+` FROM resources r WHERE r.id = ? AND r.deleted_at IS NULL`, id)
+
+	r, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取资源失败: %w", err)
+	}
+
+	if err := s.loadTags(ctx, []*model.Resource{r}); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// GetByPath 按路径读取未删除的资源。
+func (s *Store) GetByPath(ctx context.Context, path string) (*model.Resource, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+resourceColumns+` FROM resources r WHERE r.path = ? AND r.deleted_at IS NULL`, path)
+
+	r, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取资源失败: %w", err)
+	}
+
+	if err := s.loadTags(ctx, []*model.Resource{r}); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// FindByHash 按内容哈希查找未删除的资源，用于重复检测（决策 9）。
+// 不存在时返回 ErrNotFound。
+func (s *Store) FindByHash(ctx context.Context, hash string) (*model.Resource, error) {
+	if hash == "" {
+		return nil, ErrNotFound
+	}
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+resourceColumns+` FROM resources r
+		 WHERE r.hash = ? AND r.deleted_at IS NULL
+		 ORDER BY r.created_at ASC, r.id ASC LIMIT 1`, hash)
+
+	r, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("按哈希查找资源失败: %w", err)
+	}
+	return r, nil
+}
+
+// PathExists 判断路径是否已被未删除的资源占用。
+func (s *Store) PathExists(ctx context.Context, path string) (bool, error) {
+	return pathTaken(ctx, s.db, path, "")
+}
+
+// Update 更新资源的可变字段（名称、路径、标签、加密标记、更新时间），并同步全文索引。
+//
+// 新路径被其他未删除资源占用时返回 ErrConflict。
+func (s *Store) Update(ctx context.Context, r *model.Resource) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	taken, err := pathTaken(ctx, tx, r.Path, r.ID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrConflict
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE resources
+		SET name = ?, path = ?, parent_path = ?, kind = ?, mime = ?, size = ?, hash = ?,
+		    encrypted = ?, updated_at = ?
+		WHERE id = ? AND deleted_at IS NULL`,
+		r.Name, r.Path, r.ParentPath, string(r.Kind), r.MIME, r.Size, r.Hash,
+		boolToInt(r.Encrypted), model.FormatTime(r.UpdatedAt), r.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("更新资源失败: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("读取影响行数失败: %w", err)
+	}
+	if affected == 0 {
+		return ErrNotFound
+	}
+
+	if err := replaceTags(ctx, tx, r.ID, r.Tags); err != nil {
+		return err
+	}
+
+	// 内容索引不随名称、路径与标签变化，无需在此同步。
+	return tx.Commit()
+}
+
+// SetContent 写入资源的内容索引，仅用于纯文本文件（决策 31）。
+func (s *Store) SetContent(ctx context.Context, id, content string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	var exists int
+	err = tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM resources WHERE id = ? AND deleted_at IS NULL`, id).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("检查资源是否存在失败: %w", err)
+	}
+	if exists == 0 {
+		return ErrNotFound
+	}
+
+	if err := writeContentIndex(ctx, tx, id, content); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SoftDeleteTree 把资源标记为已删除；资源为目录时连同全部子孙一起标记（决策 8）。
+//
+// trashPath 是该资源在回收站中的位置，子孙的回收站路径为 trashPath 拼上相对子路径。
+// 返回被标记的记录数。
+func (s *Store) SoftDeleteTree(ctx context.Context, id, deletedBy, trashPath string, at time.Time) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	var path string
+	err = tx.QueryRowContext(ctx,
+		`SELECT path FROM resources WHERE id = ? AND deleted_at IS NULL`, id).Scan(&path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("读取资源路径失败: %w", err)
+	}
+
+	// substr 的起点为 path 去掉自身前缀后的第一个字符：path 恒以 / 开头，
+	// 因此从第 len(path)+1 个字符起即为相对子路径。
+	prefixLen := len(path) + 1
+	res, err := tx.ExecContext(ctx, `
+		UPDATE resources
+		SET deleted_at = ?, deleted_by = ?, trash_path = ? || substr(path, ?)
+		WHERE deleted_at IS NULL AND (path = ? OR path LIKE ? ESCAPE '\')`,
+		model.FormatTime(at), deletedBy, trashPath, prefixLen, path, likePrefix(path),
+	)
+	if err != nil {
+		return 0, fmt.Errorf("标记删除失败: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("读取影响行数失败: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return int(affected), nil
+}
+
+// ListDescendants 列出目录下的全部未删除子孙（不含目录自身），按路径排序。
+func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Resource, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+resourceColumns+` FROM resources r
+		 WHERE r.deleted_at IS NULL AND r.path LIKE ? ESCAPE '\'
+		 ORDER BY r.path ASC`, likePrefix(path))
+	if err != nil {
+		return nil, fmt.Errorf("列出自资源失败: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*model.Resource
+	for rows.Next() {
+		r, err := scanResource(rows)
+		if err != nil {
+			return nil, fmt.Errorf("扫描自资源失败: %w", err)
+		}
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历自资源失败: %w", err)
+	}
+	return list, nil
+}
+
+// CountChildren 统计目录的直接子项数量（不含已删除）。
+func (s *Store) CountChildren(ctx context.Context, parentPath string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM resources WHERE parent_path = ? AND deleted_at IS NULL`, parentPath).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("统计子项数量失败: %w", err)
+	}
+	return n, nil
+}
+
+// queryer 抽象 *sql.DB 与 *sql.Tx 的查询能力。
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// pathTaken 判断路径是否被未删除的资源占用，excludeID 用于更新时排除自身。
+func pathTaken(ctx context.Context, q queryer, path, excludeID string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM resources WHERE path = ? AND deleted_at IS NULL AND id <> ?`,
+		path, excludeID).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("检查路径占用失败: %w", err)
+	}
+	return n > 0, nil
+}
+
+// likePrefix 构造「以 path 为前缀的子路径」匹配模式，path 中的 % _ \ 按字面量处理。
+func likePrefix(path string) string {
+	return escapeLike(path) + "/%"
+}
+
+// escapeLike 转义 LIKE 模式中的通配符，配合 ESCAPE '\' 使用。
+func escapeLike(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

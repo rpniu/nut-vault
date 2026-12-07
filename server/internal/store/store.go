@@ -1,0 +1,190 @@
+// Package store 提供基于 SQLite 的元数据存储。
+//
+// 物理文件是唯一真相，本包只负责索引记录（决策 1）。筛选、排序、分页与统计
+// 全部下推 SQL，避免把整库读进内存。
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+
+	"nutvault/internal/model"
+)
+
+// 存储层对外错误。接口层据此映射为契约规定的状态码与文案。
+var (
+	// ErrNotFound 表示资源不存在或已被删除。
+	ErrNotFound = errors.New("资源不存在")
+	// ErrConflict 表示目标位置已有同名资源。
+	ErrConflict = errors.New("目标位置已有同名资源")
+	// ErrInvalidCursor 表示游标无法解析，或与当前排序条件不一致。
+	ErrInvalidCursor = errors.New("游标无效")
+	// ErrInvalidQuery 表示搜索语法非法。
+	ErrInvalidQuery = errors.New("搜索语法错误")
+	// ErrInvalidParam 表示列表或查询参数取值非法。
+	ErrInvalidParam = errors.New("参数非法")
+)
+
+// Store 是元数据存储句柄，并发安全。
+type Store struct {
+	db *sql.DB
+}
+
+// schema 是建表语句，按依赖顺序执行，重复执行不报错。
+var schema = []string{
+	// 资源记录。path 的唯一性只约束未删除项，因此回收站中的资源不占用原路径，
+	// 还原时才可能出现「原路径已被占用」（决策 35）。
+	`CREATE TABLE IF NOT EXISTS resources (
+		id          TEXT PRIMARY KEY,
+		type        TEXT NOT NULL CHECK (type IN ('file', 'dir')),
+		name        TEXT NOT NULL,
+		path        TEXT NOT NULL,
+		parent_path TEXT NOT NULL,
+		kind        TEXT NOT NULL DEFAULT '',
+		mime        TEXT NOT NULL DEFAULT '',
+		size        INTEGER NOT NULL DEFAULT 0,
+		hash        TEXT NOT NULL DEFAULT '',
+		encrypted   INTEGER NOT NULL DEFAULT 0,
+		created_at  TEXT NOT NULL,
+		updated_at  TEXT NOT NULL,
+		deleted_at  TEXT,
+		deleted_by  TEXT,
+		trash_path  TEXT
+	)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_resources_active_path
+		ON resources(path) WHERE deleted_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_resources_parent
+		ON resources(parent_path) WHERE deleted_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_resources_hash
+		ON resources(hash) WHERE hash <> '' AND deleted_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS idx_resources_deleted ON resources(deleted_at)`,
+
+	// 标签。规范化在写入前完成（决策 42），库中不出现仅大小写或空格不同的标签。
+	`CREATE TABLE IF NOT EXISTS resource_tags (
+		resource_id TEXT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+		tag         TEXT NOT NULL,
+		PRIMARY KEY (resource_id, tag)
+	) WITHOUT ROWID`,
+	`CREATE INDEX IF NOT EXISTS idx_resource_tags_tag ON resource_tags(tag)`,
+
+	// 全文索引，只覆盖纯文本内容（决策 29、31）。
+	// 文件名与标签分别由 LIKE 与精确匹配处理，不进入全文索引。
+	// trigram 分词器按 3 字符滑动窗口建索引，中英文内容都能做子串匹配。
+	`CREATE VIRTUAL TABLE IF NOT EXISTS resource_fts USING fts5(
+		resource_id UNINDEXED,
+		content,
+		tokenize = 'trigram'
+	)`,
+}
+
+// Open 打开或创建元数据库，并执行建表迁移。
+func Open(path string) (*Store, error) {
+	dsn := fmt.Sprintf(
+		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)",
+		filepath.ToSlash(path),
+	)
+	return open(dsn)
+}
+
+// OpenMemory 打开内存数据库，供测试使用。name 用于隔离同一进程内的多个内存库。
+//
+// cache=shared 保证连接池内多个连接看到同一份数据；内存库限制为单连接，
+// 避免连接关闭时数据被回收。
+func OpenMemory(name string) (*Store, error) {
+	s, err := open(fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=foreign_keys(1)", name))
+	if err != nil {
+		return nil, err
+	}
+	s.db.SetMaxOpenConns(1)
+	return s, nil
+}
+
+func open(dsn string) (*Store, error) {
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("打开数据库失败: %w", err)
+	}
+
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	for i, stmt := range schema {
+		if _, err := s.db.Exec(stmt); err != nil {
+			return fmt.Errorf("执行建表语句 %d 失败: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+// DB 返回底层连接，供其他包（如 auth）在同一数据库上建表。
+func (s *Store) DB() *sql.DB {
+	return s.db
+}
+
+// Close 关闭数据库连接。
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// Ping 验证数据库连接可用。
+func (s *Store) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
+}
+
+// resourceColumns 是资源查询的固定列清单，扫描顺序与 scanResource 一致。
+const resourceColumns = `r.id, r.type, r.name, r.path, r.parent_path, r.kind, r.mime,
+	r.size, r.hash, r.encrypted, r.created_at, r.updated_at`
+
+// scanner 抽象 *sql.Row 与 *sql.Rows 的共同扫描能力。
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+// execer 抽象 *sql.DB 与 *sql.Tx 的执行能力。
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// scanResource 按 resourceColumns 的顺序扫描一行资源记录。
+func scanResource(sc scanner) (*model.Resource, error) {
+	var (
+		r         model.Resource
+		typeStr   string
+		kindStr   string
+		encrypted int
+		createdAt string
+		updatedAt string
+	)
+
+	if err := sc.Scan(
+		&r.ID, &typeStr, &r.Name, &r.Path, &r.ParentPath, &kindStr, &r.MIME,
+		&r.Size, &r.Hash, &encrypted, &createdAt, &updatedAt,
+	); err != nil {
+		return nil, err
+	}
+
+	r.Type = model.Type(typeStr)
+	r.Kind = model.Kind(kindStr)
+	r.Encrypted = encrypted != 0
+	r.Tags = []string{}
+
+	var err error
+	if r.CreatedAt, err = model.ParseTime(createdAt); err != nil {
+		return nil, fmt.Errorf("解析 created_at 失败: %w", err)
+	}
+	if r.UpdatedAt, err = model.ParseTime(updatedAt); err != nil {
+		return nil, fmt.Errorf("解析 updated_at 失败: %w", err)
+	}
+	return &r, nil
+}
