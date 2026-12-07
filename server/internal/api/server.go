@@ -63,6 +63,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/resources/{id}/thumb", s.authenticated(http.HandlerFunc(s.handleResourceThumb)))
 	s.mux.Handle("GET /api/resources/{id}/archive", s.authenticated(http.HandlerFunc(s.handleArchiveList)))
 	s.mux.Handle("GET /api/resources/{id}/archive/entry", s.authenticated(http.HandlerFunc(s.handleArchiveEntry)))
+	s.mux.Handle("GET /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleGetSecret)))
+	s.mux.Handle("PUT /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handlePutSecret)))
+	s.mux.Handle("DELETE /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleDeleteSecret)))
 
 	// 管理员接口（决策 32）。
 	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))

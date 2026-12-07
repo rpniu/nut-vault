@@ -81,6 +81,19 @@ var schema = []string{
 		tokenize = 'trigram'
 	)`,
 
+	// 密码托管（决策 21、67）。服务端只保存客户端加密后的密文，
+	// 解密所需的密钥由客户端用登录密码派生，服务端不持有。
+	`CREATE TABLE IF NOT EXISTS resource_secrets (
+		resource_id TEXT PRIMARY KEY REFERENCES resources(id) ON DELETE CASCADE,
+		cipher      TEXT NOT NULL,
+		kdf         TEXT NOT NULL,
+		iterations  INTEGER NOT NULL,
+		salt        TEXT NOT NULL,
+		nonce       TEXT NOT NULL,
+		ciphertext  TEXT NOT NULL,
+		updated_at  TEXT NOT NULL
+	)`,
+
 	// 分片上传会话（决策 44、73）。分片文件存放在数据目录的 .uploads/<upload_id>/ 下，
 	// 本表只保存会话元数据。
 	`CREATE TABLE IF NOT EXISTS upload_sessions (
