@@ -1,0 +1,15 @@
+# 服务端运行时数据
+data/
+uploads/
+.pending/
+.uploads/
+.thumbs/
+
+# 构建产物
+build/
+dist/
+node_modules/
+.dart_tool/
+
+# 工作记忆（非项目代码）
+.workbuddy/
