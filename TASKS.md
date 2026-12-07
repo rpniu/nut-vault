@@ -115,8 +115,8 @@
 
 - [x] **T2-3 压缩包服务**
   - [x] `internal/archive`：列目录树、读取内部文件字节流（不落盘）
-  - [x] zip / 7z / rar 三格式；zip 与 7z 支持密码解密，rar 不支持
-  - [x] 验收：三格式目录树、内部文件流式读取、加密包密码解密、rar 加密提示不支持
+  - [x] zip / 7z / rar 三格式，均支持密码解密
+  - [x] 验收：三格式目录树、内部文件流式读取、加密包密码解密
   - 契约：`GET /api/resources/{id}/archive`、`GET /api/resources/{id}/archive/entry`
   - 依赖决策：19、20、22
 

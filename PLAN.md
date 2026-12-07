@@ -100,7 +100,7 @@ Web 端直连意味着服务端必须支持 CORS。
 | 19 | 压缩包深度 | 列目录树 + 可预览内部文件（流式读取，不落盘） |
 | 20 | 解密预览 | 加密的压缩包与 PDF 支持输入密码后预览 |
 | 21 | 密码存储 | 客户端用登录密码派生密钥加密后存服务端（服务端被攻破也拿不到明文密码） |
-| 22 | 压缩包格式 | zip + 7z + rar；rar 不支持解密 |
+| 22 | 压缩包格式 | zip + 7z + rar 均支持解密 |
 | 23 | 音频预览 | 可提升项，第一期不做 |
 
 #### 压缩包支持矩阵
@@ -109,9 +109,9 @@ Web 端直连意味着服务端必须支持 CORS。
 | --- | --- | --- | --- | --- |
 | zip | 标准库 `archive/zip` | 支持 | 支持 | 支持（ZipCrypto / AES） |
 | 7z | `github.com/bodgit/sevenzip` v1.6.5 | 支持 | 支持 | 支持（`OpenReaderWithPassword`） |
-| rar | `github.com/nwaples/rardecode/v2` v2.4.6 | 支持 | 支持 | **不支持** |
+| rar | `github.com/nwaples/rardecode/v2` v2.4.6 | 支持 | 支持 | 支持（`Password` 选项） |
 
-三个库均为纯 Go 实现，不需要 CGO。rardecode 无密码参数，rar 加密包只能看文件列表（列表本身加密时连列表也看不到），界面提示此格式不支持解密。
+三个库均为纯 Go 实现，不需要 CGO。三种格式都支持输入密码解密：zip 由本项目实现 ZipCrypto 与 WinZip AES，7z 用 `OpenReaderWithPassword`，rar 用 `Password` 选项（v2.4.6 起提供）。头部加密的 rar 同样需要密码才能列出条目。
 
 密码用登录密码派生密钥加密后存服务端：多设备登录可自动同步，同时服务端被攻破也拿不到明文。代价是用户忘记登录密码则密码备份也无法解开。
 
