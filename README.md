@@ -1,8 +1,8 @@
 # NutVault 果壳仓
 
-自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 38 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署产物只有一个可执行文件加一个数据目录。
+自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 38 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署产物只有一个可执行文件加一个数据目录。客户端用 Flutter 编写，覆盖 Android、iOS、Web 与 Windows 桌面。
 
-**当前进度**：服务端与管理页已完成（M0–M3，见 `TASKS.md`）。Flutter 客户端（M4）尚未开始，移动端的浏览、上传与预览暂不可用；本文件只描述已经可用的部分。
+**当前进度**：服务端、管理页与客户端均已完成（M0–M4），正在做发布前验收（M5，见 `TASKS.md`）。
 
 ## 已实现的能力
 
@@ -17,6 +17,7 @@
 - **一致性校准**：识别「磁盘有库无」「库有磁盘无」「路径不一致」三类差异，逐条选择处理方式。
 - **操作日志**：写操作与校准动作留痕，读操作不记录；支持按动作、操作人、时间区间查询。
 - **管理页**：七个功能区（统计概览、资源管理、上传审核、回收站、差异校准、操作日志、用户管理），构建产物内嵌在服务端。
+- **客户端**：Android、iOS、Web、Windows 四端。目录浏览（目录树、面包屑、列表与网格、游标分页、排序）、搜索（300 ms 防抖、四种语法、按类型分组）、五类预览（图片缩放与滑动切换、视频倍速与全屏、文本行号与复制、PDF 翻页、压缩包条目就地预览）、多选上传队列（独立进度、取消、失败重试 3 次、断点续传）、下载（Web 交给浏览器、桌面弹保存框、移动端可写系统下载目录或自选位置）。
 
 ## 目录结构
 
@@ -31,6 +32,14 @@ nut-vault/
 ├── docs/
 │   ├── API.md              38 个接口的契约
 │   └── rar-encryption-verification.md
+├── client/                 Flutter 客户端（Android / iOS / Web / Windows）
+│   ├── lib/
+│   │   ├── core/           常量、主题、本地存储
+│   │   ├── models/         资源、分页、用户、上传任务
+│   │   ├── services/       HTTP 与鉴权、上传队列、下载落位、密码托管
+│   │   ├── pages/          登录、浏览、搜索、预览、设置
+│   │   └── widgets/        目录树、列表与网格、五类预览器、上传面板
+│   └── android/            Android 下载落位通道（MediaStore / SAF）
 ├── server/                 Go 服务端
 │   ├── cmd/nutvault/       入口：配置装配、启动扫描、优雅退出
 │   └── internal/
@@ -77,6 +86,28 @@ go build ./cmd/nutvault
 ```
 
 打开 <http://localhost:8080/admin/> 用该账号登录，并尽快在「用户管理」中修改密码与创建其他账号。
+
+### 客户端
+
+需要 Flutter 3.47 及以上。客户端不内置服务端地址，首次登录时填写。
+
+```bash
+cd client
+flutter pub get
+flutter run -d chrome        # 或 -d windows，或已连接的 Android 设备
+```
+
+打包：
+
+```bash
+flutter build apk --release       # Android
+flutter build windows --release   # Windows 桌面
+flutter build web --release       # Web
+```
+
+服务端地址按运行环境填写：真机填局域网 IP（如 `http://192.168.1.10:8080`），Android 模拟器用 `http://10.0.2.2:8080`，桌面与 Web 用 `http://localhost:8080`。
+
+Android 构建要求 Gradle 9.3.1 及以上（AGP 9.1 的硬性要求）；首次构建需拉取依赖，耗时明显长于后续构建。
 
 ### 开发模式
 
@@ -150,6 +181,7 @@ data/
 
 ```bash
 cd server && go test ./...     # 283 项
+cd client && flutter test      # 53 项
 ```
 
 | 包 | 用例数 | 覆盖内容 |
@@ -162,11 +194,15 @@ cd server && go test ./...     # 283 项
 | `auth` | 18 | 登录、续期、禁用、最后管理员保护 |
 | `thumb` | 8 | 宽度收敛、缩放、缓存清理 |
 
+客户端 53 项覆盖 HTTP 与续期、登录态、目录浏览、搜索、五类预览的调度、上传队列（分片切法、并发、取消、重试上限、断点续传）、下载落位与密码托管。`flutter analyze` 无告警，Android、Web、Windows 三端均能构建。
+
 管理页没有自动化测试，靠手动验证；服务端的静态资源与 SPA 回退有测试覆盖。
 
 ## 已知限制
 
-- **客户端未实现。** 移动端与桌面端的浏览、上传、预览、下载尚未开始（M4）；当前只能通过管理页与接口操作。
+- **客户端的运行时行为未做设备验证。** 五类预览的实际渲染、上传队列交互、下载落位都只在测试与构建层面通过，尚未在真机与浏览器上逐项点过（M5 的 T5-3 验收项）。
+- **Android 保存到系统下载目录需要 Android 10 及以上。** 该版本起用 MediaStore 写入公共目录且无需权限；更低版本退回应用专属目录，避免申请存储权限。
+- **密码托管需要本次会话的登录密码。** 密钥由登录密码派生，密码只驻留内存；自动登录（仅凭 refresh token）时没有密码，需重新登录一次才能自动填入加密文件的密码。
 - **7z 没有真实样本验证。** zip 与 rar 用 libarchive 的真实样本验证过（含加密路径，见 [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md)），7z 只覆盖格式识别与错误映射。
 - **solid 压缩包只能读出首个文件。** solid 归档的后续文件依赖前序解码，当前实现基于条目随机读取，后续条目会报「密码错误」（误导性提示）。修复方向见验证文档第 6 节。
 - **PDF 的加密标记未检测。** `encrypted` 字段目前只对压缩包回写；PDF 需要解析 trailer 中的加密字典，尚未实现。
@@ -195,4 +231,5 @@ cd server && go test ./...     # 283 项
 
 - 服务端测试使用内存库，不写入工作区。
 - 管理页构建产物提交在 `server/internal/api/webui/`，改动前端后需重新构建再提交。
-- npm 依赖走 `registry.npmmirror.com`；Go 模块代理不可达时可用 `go env -w GOPROXY=https://goproxy.cn,direct`。
+- 客户端测试不依赖原生资产：网络图片统一失败由 errorBuilder 兜底，视频与 PDF 只断言组件渲染，上传与下载通过替换平台实现验证。
+- npm 依赖走 `registry.npmmirror.com`；Flutter 依赖走 `pub.flutter-io.cn`；Go 模块代理不可达时可用 `go env -w GOPROXY=https://goproxy.cn,direct`。
