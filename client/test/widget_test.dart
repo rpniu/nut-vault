@@ -1,14 +1,103 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nutvault/core/prefs.dart';
 import 'package:nutvault/main.dart';
+import 'package:nutvault/services/api_service.dart';
+import 'package:nutvault/services/providers.dart';
+
+import 'support/mock_api.dart';
+
+/// 推进若干帧，等待启动检查与异步登录完成。
+Future<void> pumpFrames(WidgetTester tester) async {
+  await tester.pump();
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
 
 void main() {
-  testWidgets('首页显示骨架占位', (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: NutVaultApp()));
+  testWidgets('无登录态时进入登录页', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
 
-    expect(find.text('NutVault'), findsOneWidget);
-    expect(find.text('骨架已就绪'), findsOneWidget);
-    expect(find.byType(AppBar), findsOneWidget);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        child: const NutVaultApp(),
+      ),
+    );
+    await pumpFrames(tester);
+
+    expect(find.text('连接你的素材库'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
+  });
+
+  testWidgets('登录成功后进入首页', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = ApiService(prefs);
+    api.useHttpClientAdapter(
+      MockAdapter((options) async {
+        if (options.path == '/api/auth/login') return jsonBody(tokenPayload(), 200);
+        return jsonBody(<String, Object>{'error': 'unexpected'}, 404);
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          apiServiceProvider.overrideWithValue(api),
+        ],
+        child: const NutVaultApp(),
+      ),
+    );
+    await pumpFrames(tester);
+
+    // 登录页有三个输入框：地址、用户名、密码；地址已预填。
+    await tester.enterText(find.byType(TextField).at(1), 'admin');
+    await tester.enterText(find.byType(TextField).at(2), 'secret');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await pumpFrames(tester);
+
+    expect(find.text('欢迎，admin'), findsOneWidget);
+  });
+
+  testWidgets('登录失败显示服务端文案', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = ApiService(prefs);
+    api.useHttpClientAdapter(
+      MockAdapter((options) async {
+        return jsonBody(<String, Object>{'error': '用户名或密码错误'}, 401);
+      }),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          apiServiceProvider.overrideWithValue(api),
+        ],
+        child: const NutVaultApp(),
+      ),
+    );
+    await pumpFrames(tester);
+
+    await tester.enterText(find.byType(TextField).at(1), 'admin');
+    await tester.enterText(find.byType(TextField).at(2), 'wrong');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await pumpFrames(tester);
+
+    expect(find.text('用户名或密码错误'), findsOneWidget);
+  });
+
+  test('主题模式持久化', () async {
+    final Prefs prefs = await buildTestPrefs();
+    expect(prefs.themeMode, ThemeMode.system);
+
+    await prefs.setThemeMode(ThemeMode.dark);
+    expect(prefs.themeMode, ThemeMode.dark);
+
+    await prefs.setThemeMode(ThemeMode.light);
+    expect(prefs.themeMode, ThemeMode.light);
   });
 }

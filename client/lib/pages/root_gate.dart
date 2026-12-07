@@ -1,0 +1,37 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../services/auth_providers.dart';
+import 'home_page.dart';
+import 'login_page.dart';
+
+/// 启动入口：按登录态决定显示启动页、登录页还是首页。
+class RootGate extends ConsumerStatefulWidget {
+  const RootGate({super.key});
+
+  @override
+  ConsumerState<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<RootGate> {
+  @override
+  void initState() {
+    super.initState();
+    // 首帧之后再检查本地登录态，避免在 build 中产生副作用。
+    Future<void>.microtask(() => ref.read(authProvider.notifier).restore());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AuthState auth = ref.watch(authProvider);
+
+    switch (auth.status) {
+      case AuthStatus.checking:
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      case AuthStatus.signedOut:
+        return const LoginPage();
+      case AuthStatus.signedIn:
+        return HomePage(user: auth.user);
+    }
+  }
+}
