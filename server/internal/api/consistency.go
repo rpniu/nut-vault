@@ -121,10 +121,16 @@ func (s *Server) handleConsistencyResolve(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	target := diff.Path
+	if diff.Type == diffPathMismatch {
+		target = diff.DBPath + " → " + diff.DiskPath
+	}
 	if err := s.applyResolution(r.Context(), diff, req.Action, id.Username); err != nil {
+		s.auditError(r.Context(), id, store.ActionConsistencyResolve, target, req.Action+": "+err.Error())
 		writeAPIError(w, err)
 		return
 	}
+	s.auditOK(r.Context(), id, store.ActionConsistencyResolve, target, diff.Type+" / "+req.Action)
 
 	// 处理成功后从清单移除；忽略的路径记录下来，本次运行内不再列出。
 	s.consistency.diffs = append(s.consistency.diffs[:index], s.consistency.diffs[index+1:]...)

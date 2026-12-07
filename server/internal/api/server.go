@@ -82,6 +82,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/trash", s.adminOnly(http.HandlerFunc(s.handleEmptyTrash)))
 	s.mux.Handle("GET /api/consistency/diff", s.adminOnly(http.HandlerFunc(s.handleConsistencyDiff)))
 	s.mux.Handle("POST /api/consistency/resolve", s.adminOnly(http.HandlerFunc(s.handleConsistencyResolve)))
+	s.mux.Handle("GET /api/audit", s.adminOnly(http.HandlerFunc(s.handleListAudit)))
 
 	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
 	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))

@@ -62,6 +62,12 @@ func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
 
 // handleRestoreTrash 把资源还原到原路径。管理员专用。
 func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	cur, err := s.store.GetDeleted(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "回收站中无此资源")
@@ -84,6 +90,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if taken {
+		s.auditError(r.Context(), id, store.ActionTrashRestore, cur.Path, "原路径已被占用")
 		writeError(w, http.StatusConflict, "原路径已被占用")
 		return
 	}
@@ -110,9 +117,11 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		if moveErr := os.Rename(targetAbs, trashAbs); moveErr != nil {
 			log.Printf("回滚还原失败: %v", moveErr)
 		}
+		s.auditError(r.Context(), id, store.ActionTrashRestore, cur.Path, err.Error())
 		writeAPIError(w, mapStoreError(err))
 		return
 	}
+	s.auditOK(r.Context(), id, store.ActionTrashRestore, cur.Path, "")
 
 	restored, err := s.loadResource(r.Context(), cur.ID)
 	if err != nil {
@@ -124,6 +133,12 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 
 // handlePurgeTrash 彻底清除回收站中的一个条目，物理文件随之删除。管理员专用。
 func (s *Server) handlePurgeTrash(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	cur, err := s.store.GetDeleted(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "回收站中无此资源")
@@ -136,14 +151,22 @@ func (s *Server) handlePurgeTrash(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.purgeTrashItem(r.Context(), cur); err != nil {
+		s.auditError(r.Context(), id, store.ActionTrashPurge, cur.Path, err.Error())
 		writeAPIError(w, err)
 		return
 	}
+	s.auditOK(r.Context(), id, store.ActionTrashPurge, cur.Path, "")
 	writeNoContent(w)
 }
 
 // handleEmptyTrash 清空回收站。管理员专用。
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	items, _, err := s.store.ListTrash(r.Context())
 	if err != nil {
 		log.Printf("列出回收站失败: %v", err)
@@ -160,7 +183,10 @@ func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 		if err := s.purgeTrashItem(r.Context(), cur); err != nil {
 			// 逐项独立处理，单项失败不影响其余条目。
 			log.Printf("清除回收站条目 %s 失败: %v", item.ID, err)
+			s.auditError(r.Context(), id, store.ActionTrashPurge, cur.Path, err.Error())
+			continue
 		}
+		s.auditOK(r.Context(), id, store.ActionTrashPurge, cur.Path, "")
 	}
 	writeNoContent(w)
 }

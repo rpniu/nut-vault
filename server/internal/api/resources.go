@@ -188,6 +188,12 @@ func (s *Server) handleGetResource(w http.ResponseWriter, r *http.Request) {
 
 // handleUpdateResource 局部更新资源：重命名、移动、打标签。管理员专用。
 func (s *Server) handleUpdateResource(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	var req updateResourceRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体格式错误")
@@ -203,13 +209,35 @@ func (s *Server) handleUpdateResource(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, mapStoreError(err))
 		return
 	}
+	originalPath := cur.Path
 
 	updated, err := s.updateResource(r.Context(), cur, req)
 	if err != nil {
+		s.auditError(r.Context(), id, updateAction(req), originalPath, err.Error())
 		writeAPIError(w, err)
 		return
 	}
+
+	// 按实际发生的变化分别记录：标签变更与位置或名称变更各记一条。
+	if req.Tags != nil {
+		s.auditOK(r.Context(), id, store.ActionResourceTag, updated.Path, "")
+	}
+	if req.Path != nil || req.Name != nil {
+		s.auditOK(r.Context(), id, updateAction(req), updated.Path, "原路径 "+originalPath)
+	}
 	writeJSON(w, http.StatusOK, toResourceDTO(updated))
+}
+
+// updateAction 返回更新请求对应的操作日志动作。
+func updateAction(req updateResourceRequest) string {
+	switch {
+	case req.Path != nil:
+		return store.ActionResourceMove
+	case req.Name != nil:
+		return store.ActionResourceUpdate
+	default:
+		return store.ActionResourceTag
+	}
 }
 
 // handleDeleteResource 软删除资源，物理文件整树移入回收站。管理员专用。
@@ -226,9 +254,11 @@ func (s *Server) handleDeleteResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.trashResource(r.Context(), cur, id.Username); err != nil {
+		s.auditError(r.Context(), id, store.ActionResourceDelete, cur.Path, err.Error())
 		writeAPIError(w, err)
 		return
 	}
+	s.auditOK(r.Context(), id, store.ActionResourceDelete, cur.Path, "")
 	writeNoContent(w)
 }
 
@@ -267,6 +297,7 @@ func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	action := batchAction(req.Action)
 	results := make([]batchResult, 0, len(req.IDs))
 	succeeded, failed := 0, 0
 	for _, resourceID := range req.IDs {
@@ -278,15 +309,29 @@ func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 			} else {
 				log.Printf("批量操作 %s 失败: %v", resourceID, err)
 			}
+			s.auditError(r.Context(), id, action, resourceID, msg)
 			results = append(results, batchResult{ID: resourceID, OK: false, Error: msg})
 			failed++
 			continue
 		}
+		s.auditOK(r.Context(), id, action, resourceID, "")
 		results = append(results, batchResult{ID: resourceID, OK: true})
 		succeeded++
 	}
 
 	writeJSON(w, http.StatusOK, batchResponse{Results: results, Succeeded: succeeded, Failed: failed})
+}
+
+// batchAction 返回批量操作对应的操作日志动作。
+func batchAction(action string) string {
+	switch action {
+	case "delete":
+		return store.ActionResourceDelete
+	case "move":
+		return store.ActionResourceMove
+	default:
+		return store.ActionResourceTag
+	}
 }
 
 // applyBatch 对单个资源执行批量操作。
@@ -396,7 +441,8 @@ func (s *Server) updateResource(ctx context.Context, cur *model.Resource, req up
 // relocate 校验目标位置并物理移动文件或目录。
 func (s *Server) relocate(ctx context.Context, cur *model.Resource, newPath string) error {
 	parent := model.ParentPath(newPath)
-	if parent != cur.ParentPath {
+	// 根目录没有对应记录，恒视为存在的目录。
+	if parent != cur.ParentPath && parent != model.RootPath {
 		dir, err := s.store.GetByPath(ctx, parent)
 		if errors.Is(err, store.ErrNotFound) {
 			return badRequest("目标目录不存在")

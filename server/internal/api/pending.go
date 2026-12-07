@@ -66,6 +66,12 @@ func (s *Server) handleListPending(w http.ResponseWriter, r *http.Request) {
 
 // handleApprovePending 审核通过：文件移入正式目录并入库。管理员专用。
 func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	item, err := s.store.GetPending(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "待审核项不存在")
@@ -76,6 +82,7 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
+	target := pendingTarget(item)
 
 	targetPath, err := model.JoinPath(item.TargetPath, item.Name)
 	if err != nil {
@@ -88,6 +95,7 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if taken {
+		s.auditError(r.Context(), id, store.ActionPendingApprove, target, "目标位置已有同名资源")
 		writeError(w, http.StatusConflict, "目标位置已有同名资源")
 		return
 	}
@@ -115,6 +123,7 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 		if moveErr := os.Rename(dst, src); moveErr != nil {
 			log.Printf("回滚待审核文件失败: %v", moveErr)
 		}
+		s.auditError(r.Context(), id, store.ActionPendingApprove, target, err.Error())
 		writeAPIError(w, err)
 		return
 	}
@@ -123,14 +132,21 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeletePending(r.Context(), item.ID); err != nil {
 		log.Printf("删除待审核记录失败: %v", err)
 	}
+	s.auditOK(r.Context(), id, store.ActionPendingApprove, target, "上传者 "+item.Uploader)
 
 	writeJSON(w, http.StatusOK, map[string]any{"resource": toResourceDTO(resource)})
 }
 
 // handleRejectPending 驳回：删除暂存文件与记录。管理员专用（决策 56）。
 //
-// 驳回原因随操作日志记录（T2-7），此处不单独持久化。
+// 驳回原因随操作日志记录，不单独持久化。
 func (s *Server) handleRejectPending(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
 	var req rejectRequest
 	if r.ContentLength > 0 {
 		if err := decodeJSON(r, &req); err != nil {
@@ -160,7 +176,17 @@ func (s *Server) handleRejectPending(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
+	s.auditOK(r.Context(), id, store.ActionPendingReject, pendingTarget(item), req.Reason)
 	writeNoContent(w)
+}
+
+// pendingTarget 返回待审核项通过后的目标路径。
+func pendingTarget(item *store.PendingItem) string {
+	target, err := model.JoinPath(item.TargetPath, item.Name)
+	if err != nil {
+		return item.TargetPath
+	}
+	return target
 }
 
 // pendingPath 返回暂存文件在磁盘上的路径。

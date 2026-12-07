@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"nutvault/internal/auth"
+	"nutvault/internal/store"
 )
 
 // userDTO 是对外的用户对象。
@@ -57,16 +58,23 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 登录失败时没有身份，日志中的操作人记为提交的用户名。
+	attempt := identity{Username: req.Username}
+
 	tokens, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
+			s.auditError(r.Context(), attempt, store.ActionAuthLogin, req.Username, "用户名或密码错误")
 			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 			return
 		}
+		s.auditError(r.Context(), attempt, store.ActionAuthLogin, req.Username, msgInternal)
 		log.Printf("登录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
+	s.auditOK(r.Context(), identity{UserID: user.ID, Username: user.Username, Role: user.Role},
+		store.ActionAuthLogin, user.Username, "")
 
 	writeJSON(w, http.StatusOK, tokenResponse{
 		AccessToken:  tokens.AccessToken,

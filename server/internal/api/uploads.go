@@ -351,17 +351,18 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if id.IsAdmin() {
-		s.completeAsActive(w, r.Context(), sess, mergedPath, hash)
+		s.completeAsActive(w, r.Context(), sess, mergedPath, hash, id)
 		return
 	}
 	s.completeAsPending(w, r.Context(), sess, mergedPath, hash, id)
 }
 
 // completeAsActive 管理员上传：直接落盘到正式目录并入库。
-func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, sess *store.UploadSession, mergedPath, hash string) {
+func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, sess *store.UploadSession, mergedPath, hash string, id identity) {
 	targetPath, err := s.resolveTargetPath(ctx, sess)
 	if err != nil {
 		os.Remove(mergedPath)
+		s.auditError(ctx, id, store.ActionResourceCreate, sess.TargetPath+"/"+sess.Filename, err.Error())
 		writeAPIError(w, err)
 		return
 	}
@@ -388,11 +389,13 @@ func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, se
 	if err != nil {
 		// 入库失败时删除刚落盘的文件，避免磁盘与记录不一致。
 		os.Remove(absTarget)
+		s.auditError(ctx, id, store.ActionResourceCreate, targetPath, err.Error())
 		writeAPIError(w, err)
 		return
 	}
 	s.indexContent(ctx, resource, absTarget)
 	s.discardSession(ctx, sess)
+	s.auditOK(ctx, id, store.ActionResourceCreate, resource.Path, "")
 
 	writeJSON(w, http.StatusCreated, completeUploadResponse{
 		Resource: resourceRef{ID: resource.ID, Path: resource.Path},
