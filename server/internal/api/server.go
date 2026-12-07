@@ -6,12 +6,14 @@ package api
 import (
 	"log"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"nutvault/internal/auth"
 	"nutvault/internal/config"
 	"nutvault/internal/model"
 	"nutvault/internal/store"
+	"nutvault/internal/thumb"
 )
 
 // Server 持有接口层所需的依赖与路由表。
@@ -19,6 +21,7 @@ type Server struct {
 	cfg     *config.Config
 	store   *store.Store
 	auth    *auth.Service
+	thumbs  *thumb.Generator
 	version string
 	mux     *http.ServeMux
 	// now 返回当前时间，测试可注入。
@@ -33,6 +36,7 @@ func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) 
 		cfg:       cfg,
 		store:     st,
 		auth:      au,
+		thumbs:    thumb.New(filepath.Join(cfg.DataDir, config.ThumbsDirName)),
 		version:   version,
 		mux:       http.NewServeMux(),
 		now:       model.Now,
@@ -56,6 +60,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/resources", s.authenticated(http.HandlerFunc(s.handleListResources)))
 	s.mux.Handle("GET /api/resources/{id}", s.authenticated(http.HandlerFunc(s.handleGetResource)))
 	s.mux.Handle("GET /api/resources/{id}/file", s.authenticated(http.HandlerFunc(s.handleResourceFile)))
+	s.mux.Handle("GET /api/resources/{id}/thumb", s.authenticated(http.HandlerFunc(s.handleResourceThumb)))
 
 	// 管理员接口（决策 32）。
 	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))

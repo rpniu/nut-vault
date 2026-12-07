@@ -446,6 +446,12 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 		return badRequest("不能删除根目录")
 	}
 
+	// 子孙在标记删除前取出，用于随后清理它们的缩略图。
+	descendants, err := s.store.ListDescendants(ctx, cur.Path)
+	if err != nil {
+		return err
+	}
+
 	trashAbs := filepath.Join(s.cfg.DataDir, config.TrashDirName, cur.ID)
 	if err := os.MkdirAll(filepath.Dir(trashAbs), 0o755); err != nil {
 		log.Printf("创建回收站目录失败: %v", err)
@@ -467,6 +473,9 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 		s.rollbackMove(cur.Path, filepath.ToSlash(filepath.Join(config.TrashDirName, cur.ID)))
 		return mapStoreError(err)
 	}
+
+	// 缩略图随资源生命周期同步清理（决策 50），还原后按需重新生成。
+	s.removeThumbs(append([]*model.Resource{cur}, descendants...)...)
 	return nil
 }
 
