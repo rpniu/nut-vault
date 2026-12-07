@@ -21,4 +21,4 @@ node_modules/
 .workbuddy/
 
 # 图标草稿只留本地，不进版本库
-/assets/icons/drafts/
+/client/assets/icons/drafts/

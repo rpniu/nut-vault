@@ -1,0 +1,20 @@
+# 应用图标生成配置，源图为 assets/icons/nutvault-icon-1024.png。
+# 改动图标后执行：dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/nutvault-icon-1024.png"
+
+  # iOS 不允许带透明通道的图标，生成时会填充底色。
+  remove_alpha_ios: true
+
+  web:
+    generate: true
+    image_path: "assets/icons/nutvault-icon-1024.png"
+    background_color: "#F9F3E7"
+    theme_color: "#6B4226"
+
+  windows:
+    generate: true
+    image_path: "assets/icons/nutvault-icon-1024.png"
+    icon_size: 256
