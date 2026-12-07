@@ -21,27 +21,27 @@
 
 ## M0 · 仓库与骨架
 
-- [ ] **T0-1 初始化仓库与目录骨架**
-  - [ ] `git init`，配 `.gitignore`（忽略 `data/`、`uploads/`、`.pending/`、`.uploads/`、`.thumbs/`、`build/`、`.dart_tool/`、`node_modules/`、`dist/`）
-  - [ ] 建目录 `server/cmd/nutvault`、`server/internal/{config,model,store,api,auth,thumb,archive,audit}`、`admin/`、`client/`
-  - [ ] 验收：`git status` 干净，目录结构与规划一致，`.gitignore` 规则生效
+- [x] **T0-1 初始化仓库与目录骨架**
+  - [x] `git init`，配 `.gitignore`（忽略 `data/`、`uploads/`、`.pending/`、`.uploads/`、`.thumbs/`、`build/`、`.dart_tool/`、`node_modules/`、`dist/`）
+  - [x] 建目录 `server/cmd/nutvault`、`server/internal/{config,model,store,api,auth,thumb,archive,audit}`、`admin/`、`client/`
+  - [x] 验收：`git status` 干净，目录结构与规划一致，`.gitignore` 规则生效
   - 依赖决策：无（基础设施）
 
-- [ ] **T0-2 服务端依赖与入口**
-  - [ ] `server/go.mod`，依赖 `modernc.org/sqlite`、`golang.org/x/image`、`github.com/bodgit/sevenzip`、`github.com/nwaples/rardecode/v2`、JWT 库
-  - [ ] `cmd/nutvault/main.go`：读配置、建数据目录、起 HTTP 服务、优雅退出
-  - [ ] 验收：`go build ./...` 通过，`go run ./cmd/nutvault` 能启动并响应 `/api/health`
+- [x] **T0-2 服务端依赖与入口**
+  - [x] `server/go.mod`，依赖 `modernc.org/sqlite`、`golang.org/x/image`、`github.com/bodgit/sevenzip`、`github.com/nwaples/rardecode/v2`、JWT 库
+  - [x] `cmd/nutvault/main.go`：读配置、建数据目录、起 HTTP 服务、优雅退出
+  - [x] 验收：`go build ./...` 通过，`go run ./cmd/nutvault` 能启动并响应 `/api/health`
   - 依赖决策：25、47
 
-- [ ] **T0-3 配置模块**
-  - [ ] `internal/config`：环境变量读取（`PORT`、`NUTVAULT_DATA_DIR`、`NUTVAULT_DB`、`NUTVAULT_MAX_UPLOAD_MB`、JWT 密钥）
-  - [ ] 上传上限默认 2 GB
-  - [ ] 验收：单元测试覆盖默认值与覆盖值
+- [x] **T0-3 配置模块**
+  - [x] `internal/config`：环境变量读取（`PORT`、`NUTVAULT_DATA_DIR`、`NUTVAULT_DB`、`NUTVAULT_MAX_UPLOAD_MB`、JWT 密钥）
+  - [x] 上传上限默认 2 GB
+  - [x] 验收：单元测试覆盖默认值与覆盖值
   - 依赖决策：43
 
-- [ ] **T0-4 数据目录初始化**
-  - [ ] 启动时确保目录存在：`<data>/`、`<data>/.thumbs/`、`<data>/.pending/`、`<data>/.uploads/`
-  - [ ] 验收：目录不存在时自动创建，已存在时不报错
+- [x] **T0-4 数据目录初始化**
+  - [x] 启动时确保目录存在：`<data>/`、`<data>/.thumbs/`、`<data>/.pending/`、`<data>/.uploads/`
+  - [x] 验收：目录不存在时自动创建，已存在时不报错
   - 依赖决策：73、74
 
 ---
