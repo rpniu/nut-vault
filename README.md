@@ -198,6 +198,8 @@ cd client && flutter test      # 53 项
 
 管理页没有自动化测试，靠手动验证；服务端的静态资源与 SPA 回退有测试覆盖。
 
+另有两个自检脚本：`scripts/check_api_contract.py` 核对契约与实现是否一致，`scripts/smoke_e2e.py` 对运行中的服务端跑全链路冒烟。完整的验收步骤见 [docs/acceptance-checklist.md](docs/acceptance-checklist.md)。
+
 ## 已知限制
 
 - **客户端的运行时行为未做设备验证。** 五类预览的实际渲染、上传队列交互、下载落位都只在测试与构建层面通过，尚未在真机与浏览器上逐项点过（M5 的 T5-3 验收项）。
@@ -225,6 +227,7 @@ cd client && flutter test      # 53 项
 | [PLAN.md](PLAN.md) | 设计与 72 项决策，含技术选型与取舍理由 |
 | [docs/API.md](docs/API.md) | 38 个接口的契约：参数、响应体、状态码、错误文案 |
 | [TASKS.md](TASKS.md) | 分阶段任务卡与验收标准 |
+| [docs/acceptance-checklist.md](docs/acceptance-checklist.md) | 验收清单：自动检查命令与 46 项手工验收步骤 |
 | [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md) | 加密 rar 的验证记录与已知限制 |
 
 ## 约束
