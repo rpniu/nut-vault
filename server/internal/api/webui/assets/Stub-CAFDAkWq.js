@@ -1,1 +1,0 @@
-import{c as o,a as e,t as s,h as a,u as c,o as r}from"./index-CfkFzLuV.js";import{_}from"./_plugin-vue_export-helper-DlAUqK2U.js";const n={class:"card"},u={class:"muted"},l={__name:"Stub",setup(p){const t=c();return(d,i)=>(r(),o("div",n,[e("h2",null,s(a(t).meta.title),1),e("p",u,s(a(t).meta.subtitle),1)]))}},h=_(l,[["__scopeId","data-v-d286eb1c"]]);export{h as default};
