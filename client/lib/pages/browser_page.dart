@@ -1,14 +1,19 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../format/display.dart';
 import '../models/resource.dart';
+import '../models/upload_task.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
 import '../services/providers.dart';
+import '../services/upload_service.dart';
 import '../widgets/directory_tree.dart';
 import '../widgets/resource_views.dart';
+import '../widgets/upload_panel.dart';
 import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
@@ -68,10 +73,50 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     ref.read(currentPathProvider.notifier).pop();
   }
 
+  /// 选择一批文件加入上传队列，目标为当前所在目录。
+  Future<void> _pickAndUpload() async {
+    final List<PlatformFile> picked = await FilePicker.pickFiles(dialogTitle: '选择要上传的文件');
+    if (picked.isEmpty) return;
+
+    final List<UploadFile> files = <UploadFile>[];
+    for (final PlatformFile file in picked) {
+      final String? path = file.path;
+      // Web 端只有 blob，移动端部分来源也没有本地路径，只能读入内存。
+      Uint8List? bytes;
+      if (kIsWeb || path == null) {
+        bytes = await file.readAsBytes();
+      }
+      final int size = file.lengthSync() ?? bytes?.length ?? 0;
+      files.add(UploadFile(name: file.name, size: size, path: path, bytes: bytes));
+    }
+
+    ref.read(uploadQueueProvider.notifier).enqueue(
+          files,
+          targetPath: ref.read(currentPathProvider),
+        );
+    if (mounted) await _openUploadPanel();
+  }
+
+  /// 打开上传队列面板，关闭后刷新当前目录与目录树。
+  Future<void> _openUploadPanel() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (BuildContext context) => const UploadPanel(),
+    );
+    if (!mounted) return;
+
+    ref.invalidate(resourceListProvider);
+    ref.invalidate(directoryChildrenProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool wide = MediaQuery.sizeOf(context).width >= 900;
     final String path = ref.watch(currentPathProvider);
+    final int runningUploads =
+        ref.watch(uploadQueueProvider).where((task) => !task.state.isTerminal).length;
 
     // 登录过期时回到登录页。
     ref.listen<AsyncValue<ResourceListState>>(resourceListProvider, (AsyncValue<ResourceListState>? previous, AsyncValue<ResourceListState> next) {
@@ -96,6 +141,20 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         actions: <Widget>[
           if (!wide && path != '/')
             IconButton(icon: const Icon(Icons.arrow_upward), tooltip: '上一级', onPressed: _goUp),
+          IconButton(
+            icon: const Icon(Icons.upload_file),
+            tooltip: '上传',
+            onPressed: _pickAndUpload,
+          ),
+          if (runningUploads > 0)
+            IconButton(
+              tooltip: '上传队列',
+              onPressed: _openUploadPanel,
+              icon: Badge(
+                label: Text('$runningUploads'),
+                child: const Icon(Icons.cloud_upload_outlined),
+              ),
+            ),
           IconButton(
             icon: const Icon(Icons.search),
             tooltip: '搜索',

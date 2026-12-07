@@ -5,6 +5,7 @@ import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/browser_providers.dart';
+import '../services/download_service.dart';
 import '../services/providers.dart';
 import '../widgets/preview/archive_preview.dart';
 import '../widgets/preview/image_preview.dart';
@@ -31,6 +32,8 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   late int _index;
   bool _chromeVisible = true;
   bool _fullscreen = false;
+  bool _downloading = false;
+  double _downloadProgress = 0;
 
   @override
   void initState() {
@@ -89,6 +92,43 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     setState(() => _fullscreen = fullscreen);
   }
 
+  /// 下载当前文件：Web 交给浏览器，桌面弹保存框，移动端落系统下载目录（决策 59）。
+  Future<void> _download() async {
+    if (_downloading) return;
+
+    final Resource resource = _items[_index];
+    setState(() {
+      _downloading = true;
+      _downloadProgress = 0;
+    });
+
+    try {
+      final DownloadResult result = await DownloadService(ref.read(apiServiceProvider)).save(
+        resource,
+        onProgress: (int received, int total) {
+          if (!mounted || total <= 0) return;
+          setState(() => _downloadProgress = received / total);
+        },
+      );
+      if (!mounted) return;
+      _notify(result.browserDownload ? '已交给浏览器下载' : '已保存到 ${result.path}');
+    } on DownloadCanceledException {
+      // 用户取消保存对话框，不需要提示。
+    } on ApiException catch (err) {
+      if (mounted) _notify(err.message);
+    } catch (err) {
+      if (mounted) _notify('下载失败：$err');
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isImage = _items.isNotEmpty && _items[_index].kind == 'image';
@@ -110,6 +150,31 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                   ),
                 ],
               ),
+              actions: <Widget>[
+                if (_downloading)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: _downloadProgress == 0 ? null : _downloadProgress,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            isImage ? Colors.white : Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  IconButton(
+                    icon: const Icon(Icons.download_outlined),
+                    tooltip: '下载',
+                    onPressed: _download,
+                  ),
+              ],
             )
           : null,
       body: PageView.builder(
