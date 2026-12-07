@@ -9,6 +9,7 @@ import '../services/browser_providers.dart';
 import '../services/providers.dart';
 import '../widgets/directory_tree.dart';
 import '../widgets/resource_views.dart';
+import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
 
@@ -52,9 +53,14 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   void _openFile(Resource file) {
-    // 预览页在后续任务卡接入。
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('预览将在后续接入：${file.name}'), duration: const Duration(seconds: 2)),
+    final ResourceListState? data = ref.read(resourceListProvider).value;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PreviewPage(
+          initial: file,
+          siblings: data?.items ?? const <Resource>[],
+        ),
+      ),
     );
   }
 

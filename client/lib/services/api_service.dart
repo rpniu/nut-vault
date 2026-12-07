@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -125,6 +127,30 @@ class ApiService {
       },
     );
     return ResourcePage.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// 读取文件字节，支持 Range（决策 19、27）。
+  Future<Uint8List> fetchBytes(String id, {int? start, int? end}) async {
+    try {
+      final Response<List<int>> response = await _dio.get<List<int>>(
+        '/api/resources/$id/file',
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: <String, dynamic>{
+            if (start != null) 'Range': 'bytes=$start-${end ?? ''}',
+          },
+        ),
+      );
+      return Uint8List.fromList(response.data ?? const <int>[]);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
+  /// 读取纯文本内容，默认取前 2 MB（决策 65）。
+  Future<String> fetchText(String id, {int maxBytes = 2 * 1024 * 1024}) async {
+    final Uint8List bytes = await fetchBytes(id, start: 0, end: maxBytes - 1);
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// 资源详情。
