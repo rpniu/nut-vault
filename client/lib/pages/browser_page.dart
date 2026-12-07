@@ -9,6 +9,7 @@ import '../services/browser_providers.dart';
 import '../services/providers.dart';
 import '../widgets/directory_tree.dart';
 import '../widgets/resource_views.dart';
+import 'search_page.dart';
 import 'settings_page.dart';
 
 /// 浏览页：左侧目录树与右侧内容区，窄屏改为抽屉（决策 51、53）。
@@ -89,6 +90,13 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         actions: <Widget>[
           if (!wide && path != '/')
             IconButton(icon: const Icon(Icons.arrow_upward), tooltip: '上一级', onPressed: _goUp),
+          IconButton(
+            icon: const Icon(Icons.search),
+            tooltip: '搜索',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SearchPage()),
+            ),
+          ),
           _sortButton(),
           IconButton(
             icon: Icon(ref.watch(viewModeProvider) == BrowserViewMode.list ? Icons.grid_view : Icons.view_list),
