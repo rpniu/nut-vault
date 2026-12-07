@@ -88,6 +88,51 @@ class ApiService {
 
   // ---------------------------------------------------------------- 通用
 
+  /// 当前服务端地址，用于拼接图片等资源 URL。
+  String get baseUrl => _dio.options.baseUrl;
+
+  /// 缩略图 URL，供 Image.network 使用。
+  String thumbnailUrl(String id, {int width = 256}) {
+    return '$baseUrl/api/resources/$id/thumb?w=$width';
+  }
+
+  /// 文件内容 URL。
+  String fileUrl(String id) => '$baseUrl/api/resources/$id/file';
+
+  /// 列表查询（决策 39、40、51）。
+  ///
+  /// 传入 [query] 时按搜索处理，服务端会忽略 [path]；否则按目录浏览。
+  Future<ResourcePage> listResources({
+    String path = '/',
+    String? query,
+    String sort = 'name',
+    String order = 'asc',
+    String? cursor,
+    int limit = 50,
+  }) async {
+    final String? trimmedQuery = query?.trim();
+    final bool searching = trimmedQuery != null && trimmedQuery.isNotEmpty;
+
+    final dynamic data = await get(
+      '/api/resources',
+      query: <String, dynamic>{
+        if (!searching) 'path': path,
+        if (searching) 'q': trimmedQuery,
+        'sort': sort,
+        'order': order,
+        'limit': limit,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
+    );
+    return ResourcePage.fromJson(data as Map<String, dynamic>);
+  }
+
+  /// 资源详情。
+  Future<Resource> getResource(String id) async {
+    final dynamic data = await get('/api/resources/$id');
+    return Resource.fromJson(data as Map<String, dynamic>);
+  }
+
   /// GET 请求，返回解析后的 JSON。
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     try {

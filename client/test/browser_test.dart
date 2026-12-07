@@ -1,0 +1,160 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nutvault/core/prefs.dart';
+import 'package:nutvault/models/resource.dart';
+import 'package:nutvault/pages/browser_page.dart';
+import 'package:nutvault/services/api_service.dart';
+import 'package:nutvault/services/providers.dart';
+
+import 'support/mock_api.dart';
+
+/// 构造按路径返回固定目录内容的 mock 客户端。
+ApiService buildBrowserApi(Prefs prefs, List<String> requestedSorts) {
+  final ApiService api = ApiService(prefs);
+  api.useHttpClientAdapter(
+    MockAdapter((options) async {
+      if (options.path != '/api/resources') {
+        return jsonBody(<String, Object?>{'error': 'unexpected ${options.path}'}, 404);
+      }
+
+      final String path = options.queryParameters['path'] as String? ?? '/';
+      requestedSorts.add(options.queryParameters['sort'] as String? ?? '');
+
+      if (path == '/') {
+        return jsonBody(<String, Object?>{
+          'items': <Object>[
+            <String, Object?>{
+              'id': 'd1', 'type': 'dir', 'name': '素材', 'path': '/素材',
+              'parent_path': '/', 'item_count': 1,
+            },
+            <String, Object?>{
+              'id': 'f1', 'type': 'file', 'name': 'a.txt', 'path': '/a.txt',
+              'parent_path': '/', 'kind': 'text', 'size': 12,
+            },
+          ],
+          'next_cursor': null,
+          'has_more': false,
+          'total': 2,
+        }, 200);
+      }
+
+      return jsonBody(<String, Object?>{
+        'items': <Object>[
+          <String, Object?>{
+            'id': 'f2', 'type': 'file', 'name': 'inner.png', 'path': '/素材/inner.png',
+            'parent_path': '/素材', 'kind': 'image', 'size': 100,
+          },
+        ],
+        'next_cursor': null,
+        'has_more': false,
+        'total': 1,
+      }, 200);
+    }),
+  );
+  return api;
+}
+
+Future<void> pumpBrowser(WidgetTester tester, ApiService api, Prefs prefs) async {
+  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        apiServiceProvider.overrideWithValue(api),
+      ],
+      child: MaterialApp(
+        home: BrowserPage(user: const User(id: 1, username: 'admin', role: 'admin')),
+      ),
+    ),
+  );
+  await tester.pump();
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  testWidgets('宽屏显示目录树与文件列表，可进入子目录', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+
+    // 列表视图显示目录与文件。
+    expect(find.text('素材/'), findsWidgets);
+    expect(find.text('a.txt'), findsOneWidget);
+
+    // 点击目录进入。
+    await tester.tap(find.text('素材/').first);
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('inner.png'), findsOneWidget);
+    // 面包屑出现当前目录。
+    expect(find.widgetWithText(TextButton, '素材'), findsWidgets);
+  });
+
+  testWidgets('视图切换到网格', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+    expect(find.byType(ListView), findsWidgets);
+    expect(find.byType(GridView), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.grid_view));
+    await tester.pump();
+
+    expect(find.byType(GridView), findsOneWidget);
+  });
+
+  testWidgets('切换排序字段会按新参数重新请求', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final List<String> sorts = <String>[];
+    final ApiService api = buildBrowserApi(prefs, sorts);
+
+    await pumpBrowser(tester, api, prefs);
+    expect(sorts, isNotEmpty);
+    expect(sorts.last, 'name');
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('大小').last);
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(sorts.last, 'size');
+  });
+
+  testWidgets('面包屑可回到根目录', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+    await tester.tap(find.text('素材/').first);
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('inner.png'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '根目录'));
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('a.txt'), findsOneWidget);
+  });
+}

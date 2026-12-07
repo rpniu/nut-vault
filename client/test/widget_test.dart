@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutvault/core/prefs.dart';
 import 'package:nutvault/main.dart';
+import 'package:nutvault/pages/browser_page.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
 
@@ -38,7 +39,15 @@ void main() {
     api.useHttpClientAdapter(
       MockAdapter((options) async {
         if (options.path == '/api/auth/login') return jsonBody(tokenPayload(), 200);
-        return jsonBody(<String, Object>{'error': 'unexpected'}, 404);
+        if (options.path == '/api/resources') {
+          return jsonBody(<String, Object?>{
+            'items': <Object>[],
+            'next_cursor': null,
+            'has_more': false,
+            'total': 0,
+          }, 200);
+        }
+        return jsonBody(<String, Object?>{'error': 'unexpected'}, 404);
       }),
     );
 
@@ -59,7 +68,8 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await pumpFrames(tester);
 
-    expect(find.text('欢迎，admin'), findsOneWidget);
+    expect(find.byType(BrowserPage), findsOneWidget);
+    expect(find.text('根目录'), findsWidgets);
   });
 
   testWidgets('登录失败显示服务端文案', (WidgetTester tester) async {
@@ -67,7 +77,7 @@ void main() {
     final ApiService api = ApiService(prefs);
     api.useHttpClientAdapter(
       MockAdapter((options) async {
-        return jsonBody(<String, Object>{'error': '用户名或密码错误'}, 401);
+        return jsonBody(<String, Object?>{'error': '用户名或密码错误'}, 401);
       }),
     );
 

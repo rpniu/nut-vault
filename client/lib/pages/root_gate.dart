@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auth_providers.dart';
-import 'home_page.dart';
+import 'browser_page.dart';
 import 'login_page.dart';
 
 /// 启动入口：按登录态决定显示启动页、登录页还是首页。
@@ -31,7 +31,7 @@ class _RootGateState extends ConsumerState<RootGate> {
       case AuthStatus.signedOut:
         return const LoginPage();
       case AuthStatus.signedIn:
-        return HomePage(user: auth.user);
+        return BrowserPage(user: auth.user);
     }
   }
 }
