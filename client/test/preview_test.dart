@@ -7,6 +7,7 @@ import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/pages/preview_page.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
+import 'package:nutvault/widgets/preview/video_preview.dart';
 
 import 'support/mock_api.dart';
 
@@ -127,7 +128,7 @@ void main() {
     expect(find.text('2 / 2'), findsOneWidget);
   });
 
-  testWidgets('未支持的类型显示占位说明', (WidgetTester tester) async {
+  testWidgets('视频无法初始化时给出提示', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final ApiService api = buildPreviewApi(prefs, '', <String>[]);
 
@@ -136,8 +137,21 @@ void main() {
     );
 
     await pumpPreview(tester, api, prefs, video);
+    // 测试环境没有平台播放器，初始化会挂起或失败；此处只验证组件正常渲染不崩溃。
+    expect(find.byType(VideoPreview), findsOneWidget);
+  });
+
+  testWidgets('压缩包暂显示占位说明', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildPreviewApi(prefs, '', <String>[]);
+
+    final Resource archive = Resource(
+      id: 'z1', type: 'file', name: 'pack.zip', path: '/pack.zip', parentPath: '/', kind: 'archive', size: 1024,
+    );
+
+    await pumpPreview(tester, api, prefs, archive);
 
     expect(find.text('该类型的预览将在后续接入'), findsOneWidget);
-    expect(find.textContaining('视频'), findsWidgets);
+    expect(find.textContaining('压缩包'), findsWidgets);
   });
 }

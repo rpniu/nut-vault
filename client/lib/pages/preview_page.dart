@@ -7,7 +7,9 @@ import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/providers.dart';
 import '../widgets/preview/image_preview.dart';
+import '../widgets/preview/pdf_preview.dart';
 import '../widgets/preview/text_preview.dart';
+import '../widgets/preview/video_preview.dart';
 
 /// 预览页：在当前列表内左右切换，按类型分发到对应预览器（决策 62、63）。
 class PreviewPage extends ConsumerStatefulWidget {
@@ -27,6 +29,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   late PageController _controller;
   late int _index;
   bool _chromeVisible = true;
+  bool _fullscreen = false;
 
   @override
   void initState() {
@@ -80,13 +83,18 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     setState(() => _chromeVisible = !_chromeVisible);
   }
 
+  /// 视频全屏时隐藏顶栏，退出后恢复。
+  void _onFullscreenChanged(bool fullscreen) {
+    setState(() => _fullscreen = fullscreen);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isImage = _items.isNotEmpty && _items[_index].kind == 'image';
 
     return Scaffold(
       backgroundColor: isImage ? Colors.black : Theme.of(context).colorScheme.surface,
-      appBar: _chromeVisible
+      appBar: _chromeVisible && !_fullscreen
           ? AppBar(
               backgroundColor: isImage ? Colors.black54 : null,
               foregroundColor: isImage ? Colors.white : null,
@@ -122,8 +130,14 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     if (resource.kind == 'text') {
       return TextPreview(resource: resource);
     }
+    if (resource.kind == 'video') {
+      return VideoPreview(resource: resource, onFullscreenChanged: _onFullscreenChanged);
+    }
+    if (resource.kind == 'pdf') {
+      return PdfPreview(resource: resource);
+    }
 
-    // 视频、PDF、压缩包在后续步骤接入。
+    // 压缩包与加密文件在后续步骤接入。
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
