@@ -12,6 +12,7 @@ node_modules/
 .dart_tool/
 *.exe
 *.test
+/server/nutvault
 
 # 本地配置文件（含密钥），示例见 server/.env.example
 .env

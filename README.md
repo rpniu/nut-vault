@@ -1,126 +1,198 @@
 # NutVault 果壳仓
 
-多模态资源管理系统，采用 C/S 架构：Go 服务端负责存储与接口，Flutter 客户端负责浏览与预览。
+自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 38 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署产物只有一个可执行文件加一个数据目录。
 
-- 资源本体以文件形式落盘，元数据存入 SQLite，两者分离
-- 图片、视频、音频、文本、PDF 全部支持应用内在线预览，未归类资源按内容给出文本或十六进制视图
-- 客户端支持 Android、iOS、Web、Windows
+**当前进度**：服务端与管理页已完成（M0–M3，见 `TASKS.md`）。Flutter 客户端（M4）尚未开始，移动端的浏览、上传与预览暂不可用；本文件只描述已经可用的部分。
 
-接口细节见 [docs/API.md](docs/API.md)。
+## 已实现的能力
+
+- **存储分离**：资源按库内路径落盘，元数据存 SQLite；启动时扫描磁盘与元数据的一致性，只报告差异、不做任何删除。
+- **多用户鉴权**：access token（15 分钟）+ refresh token（30 天），角色分管理员与普通用户。普通用户可浏览、上传与托管密码，写操作（改名、移动、删除、审核、校准、用户管理）仅管理员可用。
+- **分片上传**：5 MB 分片，三步式（建会话 → 传分片 → 完成），支持乱序与断点续传；按内容哈希去重，同名冲突可选 `reject` 或 `rename`；会话 24 小时过期并自动清理。
+- **上传审核**：普通用户上传的文件进入待审核区，管理员通过后才入库；管理员自己的上传直接入库。
+- **搜索**：文件名（`LIKE`）、标签（精确匹配）、类型（`:pdf`）、全文内容（FTS5 trigram，仅纯文本）。语法 `#标签`、`:类型`、`"内容"`，可组合。
+- **预览接口**：文件内容支持 Range 分段、ETag 与条件请求；缩略图按需生成并缓存（jpg/png/gif/webp，宽度 32–1024）；压缩包可列目录树并流式读取内部文件（zip/7z/rar，均支持密码解密）。
+- **密码托管**：客户端加密后的密文存服务端，服务端不持有明文与解密密钥。
+- **回收站**：整树平移、还原、彻底清除、清空；不自动清理，占用超过阈值时在管理页告警。
+- **一致性校准**：识别「磁盘有库无」「库有磁盘无」「路径不一致」三类差异，逐条选择处理方式。
+- **操作日志**：写操作与校准动作留痕，读操作不记录；支持按动作、操作人、时间区间查询。
+- **管理页**：七个功能区（统计概览、资源管理、上传审核、回收站、差异校准、操作日志、用户管理），构建产物内嵌在服务端。
 
 ## 目录结构
 
 ```
 nut-vault/
+├── admin/                  管理页前端（Vue 3 + Vite）
+│   ├── src/
+│   │   ├── api.js          请求封装（401 自动续期）
+│   │   ├── router.js       七区路由
+│   │   └── views/          登录、布局与七个功能区
+│   └── vite.config.js      产物输出到 server/internal/api/webui
 ├── docs/
-│   └── API.md          接口文档
-├── server/            Go 服务端
-│   ├── cmd/nutvault/   入口：配置装配、优雅退出、一致性巡检
+│   ├── API.md              38 个接口的契约
+│   └── rar-encryption-verification.md
+├── server/                 Go 服务端
+│   ├── cmd/nutvault/       入口：配置装配、启动扫描、优雅退出
 │   └── internal/
-│       ├── model/      领域模型与类型归类（最底层，无内部依赖）
-│       ├── config/     环境变量配置
-│       ├── store/      SQLite 存储层（筛选/统计/分页全部下推 SQL）
-│       ├── thumb/      缩略图生成与磁盘缓存
-│       ├── api/        HTTP 路由、中间件与请求处理
-│       └── testutil/   各包测试共用的辅助函数
-└── client/            Flutter 客户端
-    ├── web/pdfjs/      pdf.js 与 cMap 字体包（浏览器端 PDF 渲染）
-    └── lib/
-        ├── core/       配置、格式化
-        ├── models/     数据模型
-        ├── services/   HTTP 层与下载/临时文件落盘的平台适配
-        ├── pages/      首页、设置页、各类型预览页
-        ├── widgets/    可复用组件
-        └── dialogs/    对话框
+│       ├── model/          领域模型与纯函数（类型归类、路径校验、哈希）
+│       ├── config/         环境变量与数据目录
+│       ├── store/          SQLite 存储层（CRUD、分页、搜索、回收站、审计）
+│       ├── auth/           用户、bcrypt、双 token
+│       ├── thumb/          缩略图生成与缓存
+│       ├── archive/        zip / 7z / rar 读取与解密
+│       └── api/            HTTP 路由、中间件、处理函数、内嵌 webui
+├── PLAN.md                 72 项设计与决策
+├── TASKS.md                分阶段任务卡
+└── README.md
 ```
 
-依赖方向单向向下：`api → store / thumb → model`，`api → config`。`api` 只依赖 `store` 与 `thumb` 暴露的接口，不依赖具体实现，因此路由层可在不改动的前提下替换存储或缩略图实现。
+依赖方向单向向下：`api → store / auth / thumb / archive → model`，`api → config`。
 
-## 启动服务端
+## 快速开始
 
-需要 Go 1.26 及以上。
+需要 Go 1.27 及以上、Node.js 18 及以上。
+
+首次构建要先产出管理页，再编译服务端——管理页产物通过 `go:embed` 打进二进制。
 
 ```bash
-cd server
-go run ./cmd/nutvault
+# 1. 构建管理页
+cd admin
+npm install
+npm run build          # 产物写入 server/internal/api/webui
+
+# 2. 编译服务端（单二进制，Windows 上产物为 nutvault.exe）
+cd ../server
+go build ./cmd/nutvault
+
+# 3. 启动
+./nutvault        # Windows: ./nutvault.exe
 ```
 
-默认监听 `http://localhost:8080`，资源文件写入 `uploads/`，元数据库为 `data/nutvault.db`。
+默认监听 `http://localhost:8080`，数据写入工作目录下的 `data/`。
 
-### 环境变量
+首次启动（用户表为空）会创建管理员并在日志中打印一次初始密码：
+
+```
+已创建管理员账号 admin，初始密码：xxxxxxxx
+```
+
+打开 <http://localhost:8080/admin/> 用该账号登录，并尽快在「用户管理」中修改密码与创建其他账号。
+
+### 开发模式
+
+前后端分开跑，前端热更新，接口请求由 Vite 代理到服务端：
+
+```bash
+# 终端 1：服务端
+cd server && go run ./cmd/nutvault
+
+# 终端 2：管理页
+cd admin && npm run dev     # http://localhost:5173
+```
+
+前端改动后需要重新 `npm run build` 并重新编译服务端，否则二进制内仍是旧页面（产物已提交到仓库，直接 `go build` 也能用）。
+
+## 数据目录
+
+默认 `data/`，由 `NUTVAULT_DATA_DIR` 指定。启动时自动创建下列结构：
+
+```
+data/
+├── nutvault.db            元数据库（SQLite，WAL 模式）
+├── nutvault.db-wal
+├── nutvault.db-shm
+├── .pending/              普通用户上传的待审核文件
+├── .uploads/<会话 ID>/    分片上传的临时分片
+├── .thumbs/               缩略图缓存
+├── .trash/<资源 ID>/      回收站（整树平移）
+└── 素材/…                 资源文件，按库内路径存放
+```
+
+以 `.` 开头的四个目录与数据库文件不参与一致性扫描。
+
+## 环境变量
+
+进程环境变量优先于配置文件，配置文件优先于默认值。服务端启动时读取工作目录下的 `.env`，可用 `NUTVAULT_ENV_FILE` 指定其他路径。示例见 `server/.env.example`。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8080` | 监听端口 |
-| `NUTVAULT_DATA_DIR` | `uploads` | 资源文件目录 |
-| `NUTVAULT_DB` | `data/nutvault.db` | 元数据库路径 |
-| `NUTVAULT_MAX_UPLOAD_MB` | `256` | 单文件上传上限 |
+| `NUTVAULT_DATA_DIR` | `data` | 数据目录（资源、暂存、缩略图、回收站、数据库） |
+| `NUTVAULT_DB` | `<数据目录>/nutvault.db` | 元数据库路径 |
+| `NUTVAULT_MAX_UPLOAD_MB` | `2048` | 单文件上传上限（2 GB） |
+| `NUTVAULT_TRASH_WARN_MB` | `5120` | 回收站占用告警阈值（5 GB） |
+| `NUTVAULT_JWT_SECRET` | 启动时随机生成 | access token 签名密钥；未配置时进程重启即失效 |
+| `NUTVAULT_ENV_FILE` | `.env` | 配置文件路径，只能取自进程环境变量 |
 
-启动时会巡检元数据与磁盘文件是否一致，只打印告警，不做任何删除。
+## 接口概览
 
-## 启动客户端
+完整契约见 [docs/API.md](docs/API.md)，共 38 个接口：
 
-需要 Flutter 3.47 及以上。
-
-```bash
-cd client
-flutter pub get
-flutter run
-```
-
-
-服务端地址在应用内「设置」页配置，默认值见 `lib/core/constants.dart` 的 `kDefaultServerUrl`：
-
-- 手机真机：填服务端所在机器的局域网 IP
-- Android 模拟器：用 `10.0.2.2` 访问宿主机
-- Web / Windows 桌面：填 `http://localhost:8080`
-
-设置页的「保存并测试连接」会调用 `/api/health`，返回资源总数与实际上传上限。
-
-## 接口一览
-
-完整说明见 [docs/API.md](docs/API.md)。
-
-| 方法 | 路径 | 说明 |
+| 分类 | 数量 | 说明 |
 | --- | --- | --- |
-| GET | `/api/health` | 运行状态、资源总数、上传上限 |
-| GET | `/api/resources` | 列表，支持 `type` `search` `tag` `page` `size` |
-| POST | `/api/resources` | multipart 上传，字段 `file` `name` `tags` `description` |
-| GET | `/api/resources/{id}` | 资源详情 |
-| PUT | `/api/resources/{id}` | 局部更新 `name` `tags` `description` |
-| DELETE | `/api/resources/{id}` | 删除元数据、原始文件与缩略图缓存 |
-| GET | `/api/resources/{id}/file` | 预览或下载，支持 Range 与 ETag，`?download=1` 输出附件头 |
-| GET | `/api/resources/{id}/thumb` | 缩略图，`w` 取值 32~1024，默认 256 |
+| 健康检查 | 1 | 运行状态、版本、资源与待审核数量、上传上限 |
+| 认证 | 5 | 登录、续期、退出、当前用户、修改密码 |
+| 资源 | 5 | 列表（搜索/排序/游标分页）、详情、更新、删除、批量 |
+| 上传 | 5 | 建会话、传分片、查状态、完成、取消 |
+| 审核 | 3 | 待审核列表、通过、驳回 |
+| 文件内容 | 2 | 文件流（Range/ETag）、缩略图 |
+| 压缩包 | 3 | 目录树、内部文件流、密码解密 |
+| 密码托管 | 3 | 读取、写入、删除密文 |
+| 回收站 | 4 | 列表、还原、彻底清除、清空 |
+| 一致性 | 2 | 扫描差异、逐条处理 |
+| 用户管理 | 4 | 列表、创建、更新、删除 |
+| 操作日志 | 1 | 按动作、操作人、时间查询 |
+| 统计 | 1 | 资源、待审核、回收站、磁盘、用户 |
 
-列表接口一次返回分页数据与各类型统计。统计与分页共用搜索和标签条件，类型条件只作用于分页，因此筛选条上的数字反映的是当前搜索词下各类型的实际数量。
-
-## 预览能力
-
-所有类型都在应用内预览，无需借助外部程序。
-
-| 类型 | 预览方式 |
-| --- | --- |
-| 图片 | 缩放与拖动，列表缩略图走服务端缩略图接口；SVG 走矢量渲染器 |
-| 视频 | 内嵌播放，支持进度拖动、倍速、全屏，服务端支持 Range 分段 |
-| 音频 | 内嵌播放，支持进度拖动 |
-| 文本 | 按行虚拟列表加行号，仅加载前 2 MB，按 BOM 识别 UTF-8 / UTF-16，失败回退 GBK |
-| PDF | 应用内渲染，支持双指缩放、翻页与页码跳转 |
-| 其他 | 按内容判定：可解码为文本时走文本视图，否则走十六进制视图，两者可切换 |
-
-PDF 渲染依赖随包分发的预编译 pdfium；浏览器端改用 pdf.js，脚本与 cMap 字体包已随工程放在 `client/web/pdfjs/`，不依赖 CDN。
+除健康检查、登录与续期外，接口都需要 `Authorization: Bearer <access token>`；标「管理员」的接口对普通用户返回 403。
 
 ## 测试
 
 ```bash
-cd server && go test ./...     # 55 项
-cd client && flutter test     # 36 项
+cd server && go test ./...     # 283 项
 ```
+
+| 包 | 用例数 | 覆盖内容 |
+| --- | --- | --- |
+| `api` | 131 | 38 个接口的正常路径、错误码、越权、静态服务 |
+| `store` | 56 | CRUD、分页、搜索、回收站、一致性、审计 |
+| `archive` | 26 | zip/7z/rar 格式识别与解密（含真实加密样本） |
+| `model` | 26 | 类型归类、路径校验、标签规范化、时间格式 |
+| `config` | 18 | 默认值、覆盖、非法值 |
+| `auth` | 18 | 登录、续期、禁用、最后管理员保护 |
+| `thumb` | 8 | 宽度收敛、缩放、缓存清理 |
+
+管理页没有自动化测试，靠手动验证；服务端的静态资源与 SPA 回退有测试覆盖。
 
 ## 已知限制
 
-- **文本与未归类资源预览只加载前 2 MB。** 更大的文件会显示截断提示，不提供全文浏览。
-- **缩略图仅支持 jpg、jpeg、png、gif、webp。** SVG 需要渲染引擎，视频缩略图需要 ffmpeg，两者都未实现，列表中回退为类型图标。
-- **音频复用 `video_player` 的播放内核。** 若某个平台对纯音频容器支持不佳，需要换成专门的音频播放库。
-- **Windows 端首次构建 PDF 功能需联网。** pdfx 会在 CMake 阶段下载预编译 pdfium 二进制，之后可离线构建。
-- **服务端没有鉴权。** 适用于可信局域网，暴露到公网前需要自行加上访问控制。
-- **默认 Go 模块代理不可达时**可切换：`go env -w GOPROXY=https://goproxy.cn,direct`。
+- **客户端未实现。** 移动端与桌面端的浏览、上传、预览、下载尚未开始（M4）；当前只能通过管理页与接口操作。
+- **7z 没有真实样本验证。** zip 与 rar 用 libarchive 的真实样本验证过（含加密路径，见 [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md)），7z 只覆盖格式识别与错误映射。
+- **solid 压缩包只能读出首个文件。** solid 归档的后续文件依赖前序解码，当前实现基于条目随机读取，后续条目会报「密码错误」（误导性提示）。修复方向见验证文档第 6 节。
+- **PDF 的加密标记未检测。** `encrypted` 字段目前只对压缩包回写；PDF 需要解析 trailer 中的加密字典，尚未实现。
+- **一致性校准的「忽略」不持久化。** 忽略只在当前进程内有效，重启后重新扫描会再次列出。
+- **access token 无状态。** 禁用或删除用户后，其已签发的 access token 在过期前（最长 15 分钟）仍然有效；refresh token 已同步删除，续期即失效。
+- **回收站不自动清理。** 超过阈值只在管理页告警，需要管理员手动清空。
+- **单实例部署。** SQLite 与本地文件系统，不支持多实例共享同一数据目录。
+
+## 部署注意
+
+- 生产环境务必设置 `NUTVAULT_JWT_SECRET`：未设置时每次启动随机生成，重启会让所有 access token 失效（客户端需用 refresh token 续期）。
+- 单文件上限默认为 2 GB，反向代理需要放开请求体大小；上传走分片，单片 5 MB，代理无需按 2 GB 配置。
+- 建议前置 HTTPS 反向代理；接口与页面同源，不需要额外配置 CORS。
+- 备份时同时备份数据目录与元数据库（`.db` 与 `-wal`、`-shm` 一起复制）。
+
+## 文档
+
+| 文件 | 内容 |
+| --- | --- |
+| [PLAN.md](PLAN.md) | 设计与 72 项决策，含技术选型与取舍理由 |
+| [docs/API.md](docs/API.md) | 38 个接口的契约：参数、响应体、状态码、错误文案 |
+| [TASKS.md](TASKS.md) | 分阶段任务卡与验收标准 |
+| [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md) | 加密 rar 的验证记录与已知限制 |
+
+## 约束
+
+- 服务端测试使用内存库，不写入工作区。
+- 管理页构建产物提交在 `server/internal/api/webui/`，改动前端后需重新构建再提交。
+- npm 依赖走 `registry.npmmirror.com`；Go 模块代理不可达时可用 `go env -w GOPROXY=https://goproxy.cn,direct`。
