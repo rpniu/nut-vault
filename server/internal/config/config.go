@@ -24,6 +24,8 @@ const (
 	DefaultDataDir     = "data"
 	DefaultDBName      = "nutvault.db"
 	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB（决策 43）
+	// DefaultTrashWarnMB 是回收站占用告警阈值（决策 45），默认 5 GB。
+	DefaultTrashWarnMB = 5120
 )
 
 // DefaultEnvFile 是默认的配置文件名，按进程工作目录解析。
@@ -53,6 +55,8 @@ type Config struct {
 	DBPath string
 	// MaxUploadBytes 是单文件上传上限，单位字节。
 	MaxUploadBytes int64
+	// TrashWarnBytes 是回收站占用告警阈值，单位字节；超过后在管理页顶部告警。
+	TrashWarnBytes int64
 	// JWTSecret 是 access token 的签名密钥。
 	JWTSecret string
 	// JWTSecretGenerated 标记密钥由进程随机生成，即未配置 NUTVAULT_JWT_SECRET。
@@ -177,6 +181,19 @@ func load(lookup func(string) (string, bool)) (*Config, error) {
 		maxUploadMB = n
 	}
 	cfg.MaxUploadBytes = maxUploadMB << 20
+
+	trashWarnMB := int64(DefaultTrashWarnMB)
+	if v := get(lookup, "NUTVAULT_TRASH_WARN_MB"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("NUTVAULT_TRASH_WARN_MB 必须为整数: %q", v)
+		}
+		if n <= 0 {
+			return nil, fmt.Errorf("NUTVAULT_TRASH_WARN_MB 必须大于 0: %d", n)
+		}
+		trashWarnMB = n
+	}
+	cfg.TrashWarnBytes = trashWarnMB << 20
 
 	if v := get(lookup, "NUTVAULT_JWT_SECRET"); v != "" {
 		cfg.JWTSecret = v

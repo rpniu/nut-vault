@@ -36,6 +36,11 @@ type Resource struct {
 	ItemCount *int
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// DeletedAt、DeletedBy 与 TrashPath 仅在资源已进入回收站时有值。
+	DeletedAt time.Time
+	DeletedBy string
+	// TrashPath 是资源在回收站中的相对路径，以正斜杠表示。
+	TrashPath string
 }
 
 // IsDir 返回资源是否为目录。

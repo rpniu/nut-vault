@@ -77,6 +77,7 @@ func newTestServer(t *testing.T) (*Server, *auth.Service, *fakeClock) {
 		Port:           "8080",
 		DataDir:        t.TempDir(),
 		MaxUploadBytes: 2 << 30,
+		TrashWarnBytes: int64(config.DefaultTrashWarnMB) << 20,
 		JWTSecret:      "test-secret",
 	}
 	return New(cfg, st, au, testVersion), au, clock

@@ -74,6 +74,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/pending", s.adminOnly(http.HandlerFunc(s.handleListPending)))
 	s.mux.Handle("POST /api/pending/{id}/approve", s.adminOnly(http.HandlerFunc(s.handleApprovePending)))
 	s.mux.Handle("POST /api/pending/{id}/reject", s.adminOnly(http.HandlerFunc(s.handleRejectPending)))
+	s.mux.Handle("GET /api/trash", s.adminOnly(http.HandlerFunc(s.handleListTrash)))
+	s.mux.Handle("POST /api/trash/{id}/restore", s.adminOnly(http.HandlerFunc(s.handleRestoreTrash)))
+	s.mux.Handle("DELETE /api/trash/{id}", s.adminOnly(http.HandlerFunc(s.handlePurgeTrash)))
+	s.mux.Handle("DELETE /api/trash", s.adminOnly(http.HandlerFunc(s.handleEmptyTrash)))
 
 	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
 	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))

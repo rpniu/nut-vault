@@ -34,6 +34,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MaxUploadBytes != 2<<30 {
 		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(2<<30))
 	}
+	if cfg.TrashWarnBytes != int64(DefaultTrashWarnMB)<<20 {
+		t.Errorf("TrashWarnBytes = %d, 期望 %d", cfg.TrashWarnBytes, int64(DefaultTrashWarnMB)<<20)
+	}
 	if !cfg.JWTSecretGenerated {
 		t.Error("未配置密钥时 JWTSecretGenerated 应为 true")
 	}
@@ -48,6 +51,7 @@ func TestLoadOverrides(t *testing.T) {
 		"NUTVAULT_DATA_DIR":      "/srv/nutvault",
 		"NUTVAULT_DB":            "/var/lib/nutvault/meta.db",
 		"NUTVAULT_MAX_UPLOAD_MB": "512",
+		"NUTVAULT_TRASH_WARN_MB": "1024",
 		"NUTVAULT_JWT_SECRET":    "fixed-secret",
 	}))
 	if err != nil {
@@ -65,6 +69,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.MaxUploadBytes != 512<<20 {
 		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(512<<20))
+	}
+	if cfg.TrashWarnBytes != 1024<<20 {
+		t.Errorf("TrashWarnBytes = %d, 期望 %d", cfg.TrashWarnBytes, int64(1024<<20))
 	}
 	if cfg.JWTSecret != "fixed-secret" {
 		t.Errorf("JWTSecret = %q, 期望 fixed-secret", cfg.JWTSecret)
@@ -123,6 +130,9 @@ func TestLoadInvalid(t *testing.T) {
 		{"上限非数字", map[string]string{"NUTVAULT_MAX_UPLOAD_MB": "2GB"}, "NUTVAULT_MAX_UPLOAD_MB"},
 		{"上限为零", map[string]string{"NUTVAULT_MAX_UPLOAD_MB": "0"}, "NUTVAULT_MAX_UPLOAD_MB"},
 		{"上限为负", map[string]string{"NUTVAULT_MAX_UPLOAD_MB": "-1"}, "NUTVAULT_MAX_UPLOAD_MB"},
+		{"告警阈值非数字", map[string]string{"NUTVAULT_TRASH_WARN_MB": "5GB"}, "NUTVAULT_TRASH_WARN_MB"},
+		{"告警阈值为零", map[string]string{"NUTVAULT_TRASH_WARN_MB": "0"}, "NUTVAULT_TRASH_WARN_MB"},
+		{"告警阈值为负", map[string]string{"NUTVAULT_TRASH_WARN_MB": "-1"}, "NUTVAULT_TRASH_WARN_MB"},
 	}
 
 	for _, tc := range cases {

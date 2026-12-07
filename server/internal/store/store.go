@@ -63,6 +63,9 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_resources_hash
 		ON resources(hash) WHERE hash <> '' AND deleted_at IS NULL`,
 	`CREATE INDEX IF NOT EXISTS idx_resources_deleted ON resources(deleted_at)`,
+	// 回收站列表需要按父目录判断条目是否为顶层项。
+	`CREATE INDEX IF NOT EXISTS idx_resources_deleted_parent
+		ON resources(parent_path) WHERE deleted_at IS NOT NULL`,
 
 	// 标签。规范化在写入前完成（决策 42），库中不出现仅大小写或空格不同的标签。
 	`CREATE TABLE IF NOT EXISTS resource_tags (
