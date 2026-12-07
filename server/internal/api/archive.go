@@ -168,10 +168,18 @@ func serveEntryContent(w http.ResponseWriter, r *http.Request, etag, contentType
 
 	if start > 0 {
 		if _, err := io.CopyN(io.Discard, rc, start); err != nil {
-			log.Printf("定位压缩包条目失败: %v", err)
-			writeError(w, http.StatusInternalServerError, msgInternal)
+			writeArchiveError(w, err)
 			return
 		}
+	}
+
+	// 先读一个字节：加密条目的密码错误、压缩包损坏都要在响应头发出前暴露，
+	// 否则客户端只会看到 200 加一个空响应体。
+	probe := make([]byte, 1)
+	probeN, probeErr := rc.Read(probe)
+	if probeErr != nil && !errors.Is(probeErr, io.EOF) {
+		writeArchiveError(w, probeErr)
+		return
 	}
 
 	length := end - start + 1
@@ -183,9 +191,18 @@ func serveEntryContent(w http.ResponseWriter, r *http.Request, etag, contentType
 		w.WriteHeader(http.StatusOK)
 	}
 
-	if _, err := io.CopyN(w, rc, length); err != nil {
-		// 响应头已发出，此处只能记录日志。
-		log.Printf("输出压缩包条目失败: %v", err)
+	if probeN > 0 {
+		if _, err := w.Write(probe[:probeN]); err != nil {
+			log.Printf("输出压缩包条目失败: %v", err)
+			return
+		}
+	}
+	remaining := length - int64(probeN)
+	if remaining > 0 {
+		if _, err := io.CopyN(w, rc, remaining); err != nil {
+			// 响应头已发出，此处只能记录日志。
+			log.Printf("输出压缩包条目失败: %v", err)
+		}
 	}
 }
 
