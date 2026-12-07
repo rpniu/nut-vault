@@ -741,7 +741,7 @@ logo #素材 :pdf    三者同时满足（AND）
 | `size` | int | 字节数 |
 | `hash` | string | `sha256:<hex>` |
 | `tags` | array\<string\> | 无标签时为 `[]` 而非 `null` |
-| `encrypted` | bool | 是否为加密文件（压缩包或 PDF） |
+| `encrypted` | bool | 加密压缩包为 `true`；PDF 暂未检测，恒为 `false` |
 | `item_count` | int | 仅目录：直接子项数量 |
 | `created_at` | string | 固定宽度 UTC |
 | `updated_at` | string | 固定宽度 UTC |
