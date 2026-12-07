@@ -1,7 +1,6 @@
 // Package archive 提供压缩包的只读访问：列目录树与流式读取内部文件（决策 19、22）。
 //
-// 支持 zip、7z 与 rar 三种格式。zip 与 7z 支持密码解密；rar 按决策 22 不解密，
-// 加密包返回 ErrUnsupportedDecrypt。读取全程不落盘。
+// 支持 zip、7z 与 rar 三种格式，三者都支持密码解密。读取全程不落盘。
 package archive
 
 import (
@@ -25,8 +24,6 @@ var (
 	ErrPasswordRequired = errors.New("需要密码")
 	// ErrWrongPassword 表示提供的密码不正确。
 	ErrWrongPassword = errors.New("密码错误")
-	// ErrUnsupportedDecrypt 表示该格式不支持解密（决策 22）。
-	ErrUnsupportedDecrypt = errors.New("rar 格式不支持解密")
 	// ErrEntryNotFound 表示压缩包内没有该路径。
 	ErrEntryNotFound = errors.New("压缩包内无此路径")
 	// ErrUnsupportedFormat 表示扩展名不是受支持的压缩包格式。
@@ -79,7 +76,7 @@ func Open(path, password string) (Archive, error) {
 	case Format7z:
 		return openSevenZip(path, password)
 	case FormatRar:
-		return openRar(path)
+		return openRar(path, password)
 	}
 	return nil, ErrUnsupportedFormat
 }

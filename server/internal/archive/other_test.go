@@ -63,8 +63,8 @@ func TestOpenRarEmpty(t *testing.T) {
 	}
 }
 
-// TestRarIgnoresPassword 覆盖 rar 不接受密码：传入密码不改变错误类型（决策 22）。
-func TestRarIgnoresPassword(t *testing.T) {
+// TestRarPasswordOnCorruptFile 覆盖损坏文件不会因提供了密码而被误判为密码错误。
+func TestRarPasswordOnCorruptFile(t *testing.T) {
 	path := writeSample(t, "fake.rar", plainZipB64)
 
 	if _, err := Open(path, samplePassword); !errors.Is(err, ErrCorrupt) {

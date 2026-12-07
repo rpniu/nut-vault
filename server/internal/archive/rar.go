@@ -13,22 +13,35 @@ type rarArchive struct {
 	entries   []Entry
 	files     map[string]*rardecode.File
 	encrypted bool
+	// password 在读取加密条目时由 rardecode 使用。
+	password string
 }
 
 // openRar 打开 rar 压缩包并列出条目。
 //
-// 头部加密的包连条目列表都读不到；决策 22 规定 rar 不支持解密，
-// 因此这两种情形都返回 ErrUnsupportedDecrypt。
-func openRar(path string) (Archive, error) {
-	files, err := rardecode.List(path)
+// 头部加密的包必须提供密码才能列出条目；仅数据加密的包可以列出条目，
+// 读取内容时才需要密码。
+func openRar(path, password string) (Archive, error) {
+	opts := []rardecode.Option{}
+	if password != "" {
+		opts = append(opts, rardecode.Password(password))
+	}
+
+	files, err := rardecode.List(path, opts...)
 	if err != nil {
 		if isRarEncrypted(err) {
-			return nil, ErrUnsupportedDecrypt
+			if password == "" {
+				return nil, ErrPasswordRequired
+			}
+			return nil, ErrWrongPassword
 		}
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
 
-	a := &rarArchive{files: make(map[string]*rardecode.File, len(files))}
+	a := &rarArchive{
+		files:    make(map[string]*rardecode.File, len(files)),
+		password: password,
+	}
 	for _, f := range files {
 		if f.Encrypted || f.HeaderEncrypted {
 			a.encrypted = true
@@ -62,22 +75,23 @@ func (a *rarArchive) Close() error { return nil }
 
 // Open 返回指定条目的内容流。
 //
-// 决策 22 规定 rar 不支持解密，因此加密条目一律返回 ErrUnsupportedDecrypt。
-// 注意：rardecode v2 已提供 Password 选项，该决策的技术前提已不成立，
-// 是否开放 rar 解密需重新决策。
+// 加密条目在未提供密码时返回 ErrPasswordRequired，密码不正确时返回 ErrWrongPassword。
 func (a *rarArchive) Open(name string) (io.ReadCloser, error) {
 	f, ok := a.files[normalizeName(name)]
 	if !ok || f.IsDir {
 		return nil, ErrEntryNotFound
 	}
-	if f.Encrypted {
-		return nil, ErrUnsupportedDecrypt
+	if f.Encrypted && a.password == "" {
+		return nil, ErrPasswordRequired
 	}
 
 	rc, err := f.Open()
 	if err != nil {
 		if isRarEncrypted(err) {
-			return nil, ErrUnsupportedDecrypt
+			if a.password == "" {
+				return nil, ErrPasswordRequired
+			}
+			return nil, ErrWrongPassword
 		}
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}

@@ -265,8 +265,6 @@ func writeArchiveError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "需要密码")
 	case errors.Is(err, archive.ErrWrongPassword):
 		writeError(w, http.StatusForbidden, "密码错误")
-	case errors.Is(err, archive.ErrUnsupportedDecrypt):
-		writeError(w, http.StatusUnprocessableEntity, "rar 格式不支持解密")
 	case errors.Is(err, archive.ErrEntryNotFound):
 		writeError(w, http.StatusNotFound, "压缩包内无此路径")
 	case errors.Is(err, archive.ErrUnsupportedFormat):
