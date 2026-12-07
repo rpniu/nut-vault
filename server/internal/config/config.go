@@ -40,6 +40,7 @@ const (
 	ThumbsDirName  = ".thumbs"  // 缩略图缓存
 	PendingDirName = ".pending" // 待审核文件
 	UploadsDirName = ".uploads" // 分片上传会话
+	TrashDirName   = ".trash"   // 回收站
 )
 
 // Config 是服务端启动所需的全部配置项。
@@ -120,7 +121,7 @@ func readDotEnv(path string) (vars map[string]string, loaded bool, err error) {
 
 // EnsureDirs 创建运行所需的数据目录，目录已存在时不报错。
 //
-// 创建数据目录本身与三个固定子目录：缩略图缓存、待审核文件、分片上传会话。
+// 创建数据目录本身与四个固定子目录：缩略图缓存、待审核文件、分片上传会话与回收站。
 // 元数据库所在目录一并创建，数据库可被配置到数据目录之外。
 func (c *Config) EnsureDirs() error {
 	dirs := []string{
@@ -128,6 +129,7 @@ func (c *Config) EnsureDirs() error {
 		filepath.Join(c.DataDir, ThumbsDirName),
 		filepath.Join(c.DataDir, PendingDirName),
 		filepath.Join(c.DataDir, UploadsDirName),
+		filepath.Join(c.DataDir, TrashDirName),
 		filepath.Dir(c.DBPath),
 	}
 

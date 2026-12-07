@@ -21,8 +21,11 @@ import (
 )
 
 // TestMain 丢弃测试期间的运行日志，避免淹没测试结果。
+// 设置 NUTVAULT_TEST_LOG=1 时保留日志，便于排查失败用例。
 func TestMain(m *testing.M) {
-	log.SetOutput(io.Discard)
+	if os.Getenv("NUTVAULT_TEST_LOG") == "" {
+		log.SetOutput(io.Discard)
+	}
 	os.Exit(m.Run())
 }
 

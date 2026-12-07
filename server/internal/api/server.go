@@ -45,6 +45,13 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/auth/logout", s.authenticated(http.HandlerFunc(s.handleLogout)))
 	s.mux.Handle("GET /api/auth/me", s.authenticated(http.HandlerFunc(s.handleMe)))
 	s.mux.Handle("PATCH /api/auth/password", s.authenticated(http.HandlerFunc(s.handleChangePassword)))
+	s.mux.Handle("GET /api/resources", s.authenticated(http.HandlerFunc(s.handleListResources)))
+	s.mux.Handle("GET /api/resources/{id}", s.authenticated(http.HandlerFunc(s.handleGetResource)))
+
+	// 管理员接口（决策 32）。
+	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))
+	s.mux.Handle("DELETE /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteResource)))
+	s.mux.Handle("POST /api/resources/batch", s.adminOnly(http.HandlerFunc(s.handleBatchResources)))
 
 	// 兜底：未注册的路径返回统一的 JSON 错误体。
 	s.mux.HandleFunc("/", s.notFound)

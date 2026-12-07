@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"nutvault/internal/model"
 )
@@ -203,9 +204,9 @@ func (s *Store) SoftDeleteTree(ctx context.Context, id, deletedBy, trashPath str
 		return 0, fmt.Errorf("读取资源路径失败: %w", err)
 	}
 
-	// substr 的起点为 path 去掉自身前缀后的第一个字符：path 恒以 / 开头，
-	// 因此从第 len(path)+1 个字符起即为相对子路径。
-	prefixLen := len(path) + 1
+	// substr 按字符计数（而非字节），因此前缀长度用字符数计算；
+	// 路径恒以 / 开头，从第 prefixLen 个字符起即为相对子路径。
+	prefixLen := utf8.RuneCountInString(path) + 1
 	res, err := tx.ExecContext(ctx, `
 		UPDATE resources
 		SET deleted_at = ?, deleted_by = ?, trash_path = ? || substr(path, ?)
@@ -226,6 +227,42 @@ func (s *Store) SoftDeleteTree(ctx context.Context, id, deletedBy, trashPath str
 	return int(affected), nil
 }
 
+// UpdateSubtreePaths 把目录下的全部未删除子孙的路径前缀从 oldPath 改为 newPath。
+//
+// 用于目录的重命名与移动：物理目录树整体平移后，子孙记录的 path 与 parent_path
+// 同步改写。目录自身不在改写范围内，由调用方通过 Update 更新。
+// 返回被改写的记录数。
+func (s *Store) UpdateSubtreePaths(ctx context.Context, oldPath, newPath string, at time.Time) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	// substr 按字符计数（而非字节），因此前缀长度用字符数计算。
+	// 路径恒以 / 开头，从第 prefixLen 个字符起即为相对子路径。
+	prefixLen := utf8.RuneCountInString(oldPath) + 1
+	res, err := tx.ExecContext(ctx, `
+		UPDATE resources
+		SET path = ? || substr(path, ?),
+		    parent_path = ? || substr(parent_path, ?),
+		    updated_at = ?
+		WHERE deleted_at IS NULL AND path LIKE ? ESCAPE '\'`,
+		newPath, prefixLen, newPath, prefixLen, model.FormatTime(at), likePrefix(oldPath))
+	if err != nil {
+		return 0, fmt.Errorf("改写子树路径失败: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("读取影响行数失败: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return int(affected), nil
+}
+
 // ListDescendants 列出目录下的全部未删除子孙（不含目录自身），按路径排序。
 func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Resource, error) {
 	rows, err := s.db.QueryContext(ctx,
@@ -233,7 +270,7 @@ func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Reso
 		 WHERE r.deleted_at IS NULL AND r.path LIKE ? ESCAPE '\'
 		 ORDER BY r.path ASC`, likePrefix(path))
 	if err != nil {
-		return nil, fmt.Errorf("列出自资源失败: %w", err)
+		return nil, fmt.Errorf("列出子孙资源失败: %w", err)
 	}
 	defer rows.Close()
 
@@ -241,12 +278,12 @@ func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Reso
 	for rows.Next() {
 		r, err := scanResource(rows)
 		if err != nil {
-			return nil, fmt.Errorf("扫描自资源失败: %w", err)
+			return nil, fmt.Errorf("扫描子孙资源失败: %w", err)
 		}
 		list = append(list, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("遍历自资源失败: %w", err)
+		return nil, fmt.Errorf("遍历子孙资源失败: %w", err)
 	}
 	return list, nil
 }

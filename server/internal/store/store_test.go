@@ -329,6 +329,141 @@ func TestSetContentNotFound(t *testing.T) {
 	}
 }
 
+// TestSoftDeleteTreeChinesePath 覆盖中文路径下回收站路径的推导。
+func TestSoftDeleteTreeChinesePath(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	mustCreate(t, s, newDir("d1", "/素材"))
+	mustCreate(t, s, newDir("d2", "/素材/活动"))
+	mustCreate(t, s, newFile("f1", "/素材/活动/海报.png"))
+
+	if _, err := s.SoftDeleteTree(ctx, "d1", "admin", "d1", model.Now()); err != nil {
+		t.Fatalf("软删除失败: %v", err)
+	}
+
+	want := map[string]string{
+		"d1": "d1",
+		"d2": "d1/活动",
+		"f1": "d1/活动/海报.png",
+	}
+	for id, wantTrash := range want {
+		var trashPath string
+		err := s.db.QueryRowContext(ctx,
+			`SELECT trash_path FROM resources WHERE id = ?`, id).Scan(&trashPath)
+		if err != nil {
+			t.Errorf("读取 %s 的回收站路径失败: %v", id, err)
+			continue
+		}
+		if trashPath != wantTrash {
+			t.Errorf("%s 的回收站路径 = %q, 期望 %q", id, trashPath, wantTrash)
+		}
+	}
+}
+
+func TestUpdateSubtreePaths(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	mustCreate(t, s, newDir("d1", "/素材"))
+	mustCreate(t, s, newDir("d2", "/素材/活动"))
+	mustCreate(t, s, newFile("f1", "/素材/活动/海报.png"))
+	mustCreate(t, s, newFile("f2", "/素材/logo.png"))
+	mustCreate(t, s, newFile("f3", "/其他.png"))
+
+	// 目录自身由调用方先行更新，本函数只改写子孙。
+	self := newDir("d1", "/归档/素材库")
+	self.ParentPath = "/归档"
+	if err := s.Update(ctx, self); err != nil {
+		t.Fatalf("更新目录自身失败: %v", err)
+	}
+
+	affected, err := s.UpdateSubtreePaths(ctx, "/素材", "/归档/素材库", model.Now())
+	if err != nil {
+		t.Fatalf("改写子树路径失败: %v", err)
+	}
+	if affected != 3 {
+		t.Errorf("改写条数 = %d, 期望 3（三个子孙）", affected)
+	}
+
+	want := map[string][2]string{
+		"d1": {"/归档/素材库", "/归档"},
+		"d2": {"/归档/素材库/活动", "/归档/素材库"},
+		"f1": {"/归档/素材库/活动/海报.png", "/归档/素材库/活动"},
+		"f2": {"/归档/素材库/logo.png", "/归档/素材库"},
+		"f3": {"/其他.png", "/"},
+	}
+	for id, paths := range want {
+		r, err := s.GetByID(ctx, id)
+		if err != nil {
+			t.Errorf("读取 %s 失败: %v", id, err)
+			continue
+		}
+		if r.Path != paths[0] || r.ParentPath != paths[1] {
+			t.Errorf("%s 路径 = %q / %q, 期望 %q / %q", id, r.Path, r.ParentPath, paths[0], paths[1])
+		}
+	}
+
+	// 改写后按新路径可查到。
+	if _, err := s.GetByPath(ctx, "/归档/素材库/活动/海报.png"); err != nil {
+		t.Errorf("按新路径查询失败: %v", err)
+	}
+	if _, err := s.GetByPath(ctx, "/素材/logo.png"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("旧路径仍可查到, err = %v", err)
+	}
+}
+
+// TestUpdateSubtreePathsWithLikeChars 覆盖目录名含 LIKE 通配符的情形。
+func TestUpdateSubtreePathsWithLikeChars(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	mustCreate(t, s, newDir("d1", "/100%_done"))
+	mustCreate(t, s, newFile("f1", "/100%_done/a.png"))
+	mustCreate(t, s, newFile("f2", "/100X_done/b.png"))
+
+	if _, err := s.UpdateSubtreePaths(ctx, "/100%_done", "/归档", model.Now()); err != nil {
+		t.Fatalf("改写子树路径失败: %v", err)
+	}
+
+	got, err := s.GetByID(ctx, "f1")
+	if err != nil || got.Path != "/归档/a.png" {
+		t.Errorf("f1 路径 = %+v, err = %v", got, err)
+	}
+	other, err := s.GetByID(ctx, "f2")
+	if err != nil || other.Path != "/100X_done/b.png" {
+		t.Errorf("兄弟目录内容被误改: %+v, err = %v", other, err)
+	}
+}
+
+// TestUpdateSubtreePathsSkipsDeleted 覆盖已删除的子孙不被改写。
+func TestUpdateSubtreePathsSkipsDeleted(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	mustCreate(t, s, newDir("d1", "/素材"))
+	mustCreate(t, s, newFile("f1", "/素材/a.png"))
+	if _, err := s.SoftDeleteTree(ctx, "f1", "admin", "f1", model.Now()); err != nil {
+		t.Fatalf("软删除失败: %v", err)
+	}
+
+	affected, err := s.UpdateSubtreePaths(ctx, "/素材", "/归档", model.Now())
+	if err != nil {
+		t.Fatalf("改写子树路径失败: %v", err)
+	}
+	if affected != 0 {
+		t.Errorf("改写条数 = %d, 期望 0（目录自身不在范围内，唯一子孙已删除）", affected)
+	}
+
+	var path string
+	if err := s.db.QueryRowContext(ctx, `SELECT path FROM resources WHERE id = 'f1'`).Scan(&path); err != nil {
+		t.Fatalf("读取已删除资源失败: %v", err)
+	}
+	if path != "/素材/a.png" {
+		t.Errorf("已删除资源的路径被改写为 %q", path)
+	}
+}
+
 func TestOpenMemoryIsolated(t *testing.T) {
 	first, err := OpenMemory("iso-a")
 	if err != nil {

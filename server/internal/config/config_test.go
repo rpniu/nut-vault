@@ -320,6 +320,7 @@ func TestEnsureDirsCreatesAll(t *testing.T) {
 		filepath.Join(cfg.DataDir, ThumbsDirName),
 		filepath.Join(cfg.DataDir, PendingDirName),
 		filepath.Join(cfg.DataDir, UploadsDirName),
+		filepath.Join(cfg.DataDir, TrashDirName),
 	}
 	for _, dir := range want {
 		info, err := os.Stat(dir)
