@@ -288,6 +288,17 @@ func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Reso
 	return list, nil
 }
 
+// SetEncrypted 更新资源的加密标记。
+//
+// 加密压缩包在列目录树时即可识别，识别结果回写到记录中，供列表接口直接下发。
+func (s *Store) SetEncrypted(ctx context.Context, id string, encrypted bool) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE resources SET encrypted = ? WHERE id = ?`, boolToInt(encrypted), id); err != nil {
+		return fmt.Errorf("更新加密标记失败: %w", err)
+	}
+	return nil
+}
+
 // CountChildren 统计目录的直接子项数量（不含已删除）。
 func (s *Store) CountChildren(ctx context.Context, parentPath string) (int, error) {
 	var n int
