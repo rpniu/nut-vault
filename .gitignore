@@ -19,3 +19,6 @@ node_modules/
 
 # 工作记忆（非项目代码）
 .workbuddy/
+
+# 图标草稿只留本地，不进版本库
+/assets/icons/drafts/
