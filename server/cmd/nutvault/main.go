@@ -43,6 +43,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("读取配置失败: %w", err)
 	}
+	if err := cfg.EnsureDirs(); err != nil {
+		return fmt.Errorf("初始化数据目录失败: %w", err)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {

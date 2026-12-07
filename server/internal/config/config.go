@@ -53,6 +53,27 @@ func Load() (*Config, error) {
 	return load(os.LookupEnv)
 }
 
+// EnsureDirs 创建运行所需的数据目录，目录已存在时不报错。
+//
+// 创建数据目录本身与三个固定子目录：缩略图缓存、待审核文件、分片上传会话。
+// 元数据库所在目录一并创建，数据库可被配置到数据目录之外。
+func (c *Config) EnsureDirs() error {
+	dirs := []string{
+		c.DataDir,
+		filepath.Join(c.DataDir, ThumbsDirName),
+		filepath.Join(c.DataDir, PendingDirName),
+		filepath.Join(c.DataDir, UploadsDirName),
+		filepath.Dir(c.DBPath),
+	}
+
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("创建目录 %s 失败: %w", dir, err)
+		}
+	}
+	return nil
+}
+
 // load 按给定的查找函数读取配置，便于测试注入环境。
 func load(lookup func(string) (string, bool)) (*Config, error) {
 	cfg := &Config{

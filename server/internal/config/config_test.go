@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -172,5 +173,83 @@ func TestLoadReadsProcessEnv(t *testing.T) {
 func TestChunkSize(t *testing.T) {
 	if ChunkSize != 5<<20 {
 		t.Errorf("ChunkSize = %d, 期望 %d（5 MB）", ChunkSize, int64(5<<20))
+	}
+}
+
+func TestEnsureDirsCreatesAll(t *testing.T) {
+	root := t.TempDir()
+	cfg := &Config{
+		DataDir: filepath.Join(root, "data"),
+		DBPath:  filepath.Join(root, "data", DefaultDBName),
+	}
+
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs 返回错误: %v", err)
+	}
+
+	want := []string{
+		cfg.DataDir,
+		filepath.Join(cfg.DataDir, ThumbsDirName),
+		filepath.Join(cfg.DataDir, PendingDirName),
+		filepath.Join(cfg.DataDir, UploadsDirName),
+	}
+	for _, dir := range want {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Errorf("目录 %s 未创建: %v", dir, err)
+			continue
+		}
+		if !info.IsDir() {
+			t.Errorf("%s 不是目录", dir)
+		}
+	}
+}
+
+func TestEnsureDirsIdempotent(t *testing.T) {
+	root := t.TempDir()
+	cfg := &Config{
+		DataDir: filepath.Join(root, "data"),
+		DBPath:  filepath.Join(root, "data", DefaultDBName),
+	}
+
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("首次 EnsureDirs 返回错误: %v", err)
+	}
+	// 目录已存在时再次调用不应报错。
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("重复 EnsureDirs 返回错误: %v", err)
+	}
+}
+
+func TestEnsureDirsCreatesDBParentOutsideDataDir(t *testing.T) {
+	root := t.TempDir()
+	cfg := &Config{
+		DataDir: filepath.Join(root, "data"),
+		DBPath:  filepath.Join(root, "meta", "nutvault.db"),
+	}
+
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs 返回错误: %v", err)
+	}
+
+	if info, err := os.Stat(filepath.Dir(cfg.DBPath)); err != nil || !info.IsDir() {
+		t.Errorf("数据库所在目录未创建: %v", err)
+	}
+}
+
+func TestEnsureDirsFailsWhenDataDirIsFile(t *testing.T) {
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	if err := os.WriteFile(dataDir, []byte("not a directory"), 0o644); err != nil {
+		t.Fatalf("准备同名文件失败: %v", err)
+	}
+	cfg := &Config{DataDir: dataDir, DBPath: filepath.Join(dataDir, DefaultDBName)}
+
+	err := cfg.EnsureDirs()
+	if err == nil {
+		t.Fatal("数据目录被同名文件占用时应返回错误")
+	}
+	if !strings.Contains(err.Error(), dataDir) {
+		t.Errorf("错误信息 %q 未指明目录 %q", err.Error(), dataDir)
 	}
 }
