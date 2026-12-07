@@ -99,8 +99,20 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/uploads/{upload_id}/complete", s.authenticated(http.HandlerFunc(s.handleCompleteUpload)))
 	s.mux.Handle("DELETE /api/uploads/{upload_id}", s.authenticated(http.HandlerFunc(s.handleCancelUpload)))
 
-	// 兜底：未注册的路径返回统一的 JSON 错误体。
-	s.mux.HandleFunc("/", s.notFound)
+	// 管理页（决策 71、72）：静态资源与前端路由回退。
+	s.mux.Handle("/admin/", s.adminHandler())
+	s.mux.HandleFunc("/admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusMovedPermanently)
+	})
+
+	// 兜底：根路径跳到管理页，其余未注册路径返回统一的 JSON 错误体。
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/admin/", http.StatusFound)
+			return
+		}
+		s.notFound(w, r)
+	})
 }
 
 // Handler 返回挂载好中间件的处理器。

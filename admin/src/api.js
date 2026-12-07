@@ -1,0 +1,147 @@
+// 登录态与接口请求的统一封装。
+//
+// access token 过期时用 refresh token 自动续期并重试一次；续期失败则清除登录态，
+// 由路由守卫把用户送回登录页（决策 15、70）。
+
+const TOKEN_KEY = 'nutvault.tokens'
+
+/** 读取本地保存的登录态。 */
+export function loadTokens() {
+  try {
+    return JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+/** 保存登录态。 */
+export function saveTokens(tokens) {
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(tokens))
+}
+
+/** 清除登录态。 */
+export function clearTokens() {
+  localStorage.removeItem(TOKEN_KEY)
+}
+
+/** 当前登录用户，未登录时为 null。 */
+export function currentUser() {
+  return loadTokens()?.user || null
+}
+
+// 并发请求同时遇到 401 时只续期一次。
+let refreshing = null
+
+async function refreshAccessToken() {
+  if (refreshing) return refreshing
+
+  refreshing = (async () => {
+    const tokens = loadTokens()
+    if (!tokens?.refresh_token) throw new Error('未登录')
+
+    const res = await fetch('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+    })
+    if (!res.ok) {
+      clearTokens()
+      throw new Error('登录已过期，请重新登录')
+    }
+
+    const data = await res.json()
+    saveTokens({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      user: data.user,
+    })
+    return data.access_token
+  })()
+
+  try {
+    return await refreshing
+  } finally {
+    refreshing = null
+  }
+}
+
+/**
+ * 发起接口请求。
+ *
+ * @param {string} path 接口路径，如 /api/resources
+ * @param {object} options fetch 选项，body 为对象时自动序列化
+ * @param {boolean} retried 是否已重试过，避免续期后再次 401 时无限循环
+ */
+export async function request(path, options = {}, retried = false) {
+  const tokens = loadTokens()
+  const headers = { ...(options.headers || {}) }
+
+  let body = options.body
+  if (body && typeof body !== 'string' && !(body instanceof FormData)) {
+    body = JSON.stringify(body)
+    headers['Content-Type'] = headers['Content-Type'] || 'application/json'
+  }
+  if (tokens?.access_token) {
+    headers.Authorization = `Bearer ${tokens.access_token}`
+  }
+
+  const res = await fetch(path, { ...options, headers, body })
+
+  if (res.status === 401 && !retried && tokens?.refresh_token) {
+    try {
+      await refreshAccessToken()
+      return request(path, options, true)
+    } catch {
+      // 续期失败按未登录处理，交由调用方与路由守卫处理。
+    }
+  }
+
+  if (res.status === 204) return null
+
+  const text = await res.text()
+  let payload = null
+  if (text) {
+    try {
+      payload = JSON.parse(text)
+    } catch {
+      payload = { error: text }
+    }
+  }
+
+  if (!res.ok) {
+    const err = new Error(payload?.error || `请求失败（${res.status}）`)
+    err.status = res.status
+    err.payload = payload
+    throw err
+  }
+  return payload
+}
+
+/** 登录并保存登录态，返回用户信息。 */
+export async function login(username, password) {
+  const data = await request('/api/auth/login', {
+    method: 'POST',
+    body: { username, password },
+  })
+  saveTokens({
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    user: data.user,
+  })
+  return data.user
+}
+
+/** 退出登录：通知服务端撤销 refresh token 并清除本地登录态。 */
+export async function logout() {
+  const tokens = loadTokens()
+  try {
+    await request('/api/auth/logout', {
+      method: 'POST',
+      body: tokens?.refresh_token ? { refresh_token: tokens.refresh_token } : undefined,
+    })
+  } catch {
+    // 退出失败也要清本地状态。
+  } finally {
+    clearTokens()
+  }
+}
