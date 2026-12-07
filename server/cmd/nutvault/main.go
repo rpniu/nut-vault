@@ -1,9 +1,8 @@
-// Command nutvault 是 NutVault 服务端入口：装配配置、启动 HTTP 服务并优雅退出。
+// Command nutvault 是 NutVault 服务端入口：装配配置与依赖、启动 HTTP 服务并优雅退出。
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -13,7 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"nutvault/internal/api"
+	"nutvault/internal/auth"
 	"nutvault/internal/config"
+	"nutvault/internal/store"
 )
 
 // version 是服务端版本号，客户端据此判断主版本是否兼容（决策 48）。
@@ -21,16 +23,6 @@ import (
 var version = "0.1.0"
 
 const shutdownTimeout = 10 * time.Second
-
-// healthResponse 是 GET /api/health 的响应体，字段与 docs/API.md 一致。
-type healthResponse struct {
-	Status         string `json:"status"`
-	Version        string `json:"version"`
-	ResourceCount  int    `json:"resource_count"`
-	PendingCount   int    `json:"pending_count"`
-	MaxUploadBytes int64  `json:"max_upload_bytes"`
-	ChunkSize      int64  `json:"chunk_size"`
-}
 
 func main() {
 	if err := run(); err != nil {
@@ -47,14 +39,26 @@ func run() error {
 		return fmt.Errorf("初始化数据目录失败: %w", err)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		handleHealth(w, r, cfg)
-	})
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("打开元数据库失败: %w", err)
+	}
+	defer st.Close()
+
+	authSvc, err := auth.NewService(st.DB(), auth.Options{Secret: cfg.JWTSecret})
+	if err != nil {
+		return fmt.Errorf("初始化鉴权失败: %w", err)
+	}
+
+	// 用户表为空时创建管理员，初始密码只在启动日志中出现一次（决策 13）。
+	password, created, err := authSvc.EnsureAdmin(context.Background())
+	if err != nil {
+		return fmt.Errorf("初始化管理员账号失败: %w", err)
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           mux,
+		Handler:           api.New(cfg, st, authSvc, version).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -72,6 +76,9 @@ func run() error {
 		if cfg.JWTSecretGenerated {
 			log.Printf("未配置 NUTVAULT_JWT_SECRET，已生成随机密钥；进程重启后此前签发的 access token 全部失效")
 		}
+		if created {
+			log.Printf("已创建管理员账号 %s，初始密码：%s", auth.AdminUsername, password)
+		}
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -87,22 +94,4 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
-}
-
-// handleHealth 响应健康检查。资源与待审核数量在存储层接入后由实际数据填充。
-func handleHealth(w http.ResponseWriter, _ *http.Request, cfg *config.Config) {
-	writeJSON(w, http.StatusOK, healthResponse{
-		Status:         "ok",
-		Version:        version,
-		MaxUploadBytes: cfg.MaxUploadBytes,
-		ChunkSize:      config.ChunkSize,
-	})
-}
-
-func writeJSON(w http.ResponseWriter, code int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(code)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		log.Printf("写入响应失败: %v", err)
-	}
 }

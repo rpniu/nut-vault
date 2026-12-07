@@ -1,0 +1,64 @@
+// Package api 提供 HTTP 路由、中间件与请求处理。
+//
+// 本包只依赖 store、auth、config 与 model 暴露的接口，不直接操作数据库与磁盘。
+package api
+
+import (
+	"log"
+	"net/http"
+
+	"nutvault/internal/auth"
+	"nutvault/internal/config"
+	"nutvault/internal/store"
+)
+
+// Server 持有接口层所需的依赖与路由表。
+type Server struct {
+	cfg     *config.Config
+	store   *store.Store
+	auth    *auth.Service
+	version string
+	mux     *http.ServeMux
+}
+
+// New 创建接口层实例并注册路由。
+func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) *Server {
+	s := &Server{
+		cfg:     cfg,
+		store:   st,
+		auth:    au,
+		version: version,
+		mux:     http.NewServeMux(),
+	}
+	s.routes()
+	return s
+}
+
+// routes 注册全部路由。公开接口直接挂载，其余接口按需登录或管理员权限。
+func (s *Server) routes() {
+	// 公开接口（契约「鉴权」一节）。
+	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
+
+	// 需登录接口：所有登录用户可访问。
+	s.mux.Handle("POST /api/auth/logout", s.authenticated(http.HandlerFunc(s.handleLogout)))
+	s.mux.Handle("GET /api/auth/me", s.authenticated(http.HandlerFunc(s.handleMe)))
+	s.mux.Handle("PATCH /api/auth/password", s.authenticated(http.HandlerFunc(s.handleChangePassword)))
+
+	// 兜底：未注册的路径返回统一的 JSON 错误体。
+	s.mux.HandleFunc("/", s.notFound)
+}
+
+// Handler 返回挂载好中间件的处理器。
+//
+// 中间件自外向内：异常恢复、访问日志、CORS。
+func (s *Server) Handler() http.Handler {
+	return recoverMiddleware(logMiddleware(cors(s.mux)))
+}
+
+// notFound 统一处理未注册的路径与方法。
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	log.Printf("未注册的请求: %s %s", r.Method, r.URL.Path)
+	writeError(w, http.StatusNotFound, "接口不存在")
+}

@@ -1,0 +1,184 @@
+package api
+
+import (
+	"errors"
+	"log"
+	"net/http"
+
+	"nutvault/internal/auth"
+)
+
+// userDTO 是对外的用户对象。
+type userDTO struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+// tokenResponse 是登录与续期的响应体。
+type tokenResponse struct {
+	AccessToken  string  `json:"access_token"`
+	RefreshToken string  `json:"refresh_token"`
+	ExpiresIn    int64   `json:"expires_in"`
+	User         userDTO `json:"user"`
+}
+
+type loginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type logoutRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type changePasswordRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+func toUserDTO(u *auth.User) userDTO {
+	return userDTO{ID: u.ID, Username: u.Username, Role: u.Role}
+}
+
+// handleLogin 校验用户名与密码并签发凭证。
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误")
+		return
+	}
+	if req.Username == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "用户名与密码不能为空")
+		return
+	}
+
+	tokens, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
+	if err != nil {
+		if errors.Is(err, auth.ErrInvalidCredentials) {
+			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
+			return
+		}
+		log.Printf("登录失败: %v", err)
+		writeError(w, http.StatusInternalServerError, msgInternal)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, tokenResponse{
+		AccessToken:  tokens.AccessToken,
+		RefreshToken: tokens.RefreshToken,
+		ExpiresIn:    tokens.ExpiresIn,
+		User:         toUserDTO(user),
+	})
+}
+
+// handleRefresh 用 refresh token 换新的 access token。
+func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误")
+		return
+	}
+	if req.RefreshToken == "" {
+		writeError(w, http.StatusBadRequest, "缺少 refresh_token")
+		return
+	}
+
+	tokens, user, err := s.auth.Refresh(r.Context(), req.RefreshToken)
+	if err != nil {
+		if errors.Is(err, auth.ErrRefreshInvalid) {
+			writeError(w, http.StatusUnauthorized, "登录已过期，请重新登录")
+			return
+		}
+		log.Printf("续期失败: %v", err)
+		writeError(w, http.StatusInternalServerError, msgInternal)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, tokenResponse{
+		AccessToken:  tokens.AccessToken,
+		RefreshToken: tokens.RefreshToken,
+		ExpiresIn:    tokens.ExpiresIn,
+		User:         toUserDTO(user),
+	})
+}
+
+// handleLogout 删除 refresh token。
+//
+// 请求体带 refresh_token 时只删除该条，否则删除当前用户的全部 token。
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
+	var req logoutRequest
+	if r.ContentLength > 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求体格式错误")
+			return
+		}
+	}
+
+	var err error
+	if req.RefreshToken != "" {
+		err = s.auth.RevokeRefresh(r.Context(), req.RefreshToken)
+	} else {
+		err = s.auth.RevokeAllRefresh(r.Context(), id.UserID)
+	}
+	if err != nil {
+		log.Printf("退出登录失败: %v", err)
+		writeError(w, http.StatusInternalServerError, msgInternal)
+		return
+	}
+	writeNoContent(w)
+}
+
+// handleMe 返回当前登录用户。
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+	writeJSON(w, http.StatusOK, userDTO{ID: id.UserID, Username: id.Username, Role: id.Role})
+}
+
+// handleChangePassword 修改当前用户自己的密码（决策 16，普通用户也可调用）。
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	id, ok := identityFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+		return
+	}
+
+	var req changePasswordRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误")
+		return
+	}
+	if req.OldPassword == "" || req.NewPassword == "" {
+		writeError(w, http.StatusBadRequest, "旧密码与新密码不能为空")
+		return
+	}
+
+	err := s.auth.ChangePassword(r.Context(), id.UserID, req.OldPassword, req.NewPassword)
+	switch {
+	case err == nil:
+		writeNoContent(w)
+	case errors.Is(err, auth.ErrOldPasswordMismatch):
+		writeError(w, http.StatusBadRequest, "旧密码错误")
+	case errors.Is(err, auth.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "新密码不能为空")
+	case errors.Is(err, auth.ErrUserNotFound):
+		writeError(w, http.StatusUnauthorized, msgUnauthorized)
+	default:
+		log.Printf("修改密码失败: %v", err)
+		writeError(w, http.StatusInternalServerError, msgInternal)
+	}
+}

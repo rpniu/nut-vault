@@ -262,6 +262,16 @@ func (s *Store) CountChildren(ctx context.Context, parentPath string) (int, erro
 	return n, nil
 }
 
+// CountActive 统计未删除的资源总数（含目录），用于健康检查与统计页。
+func (s *Store) CountActive(ctx context.Context) (int, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM resources WHERE deleted_at IS NULL`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("统计资源总数失败: %w", err)
+	}
+	return n, nil
+}
+
 // queryer 抽象 *sql.DB 与 *sql.Tx 的查询能力。
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)

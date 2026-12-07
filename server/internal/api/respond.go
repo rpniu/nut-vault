@@ -1,0 +1,48 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+)
+
+// maxJSONBody 是 JSON 请求体的体积上限。
+const maxJSONBody = 1 << 20
+
+// writeJSON 输出 JSON 响应，Content-Type 与契约一致。
+func writeJSON(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	if body == nil {
+		return
+	}
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		log.Printf("写入响应失败: %v", err)
+	}
+}
+
+// writeError 输出统一错误体 {"error": "可直接展示的中文文案"}。
+func writeError(w http.ResponseWriter, code int, message string) {
+	writeJSON(w, code, map[string]string{"error": message})
+}
+
+// writeNoContent 输出 204 响应。
+func writeNoContent(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// decodeJSON 解析 JSON 请求体。
+//
+// 请求体超过上限或格式非法时返回错误，由调用方决定返回 400。
+func decodeJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return errors.New("请求体为空")
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody))
+	if err := dec.Decode(dst); err != nil {
+		return errors.New("请求体不是合法的 JSON")
+	}
+	return nil
+}
