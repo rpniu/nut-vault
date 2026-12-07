@@ -58,7 +58,8 @@ nut-vault/
 # 1. 构建管理页
 cd admin
 npm install
-npm run build          # 产物写入 server/internal/api/webui
+npm run build          
+# 产物写入 server/internal/api/webui
 
 # 2. 编译服务端（单二进制，Windows 上产物为 nutvault.exe）
 cd ../server
