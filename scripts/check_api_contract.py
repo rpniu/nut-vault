@@ -17,6 +17,12 @@ import re
 import sys
 from pathlib import Path
 
+# Windows 控制台默认编码是 GBK，输出里的 ✓ 与中文会直接抛 UnicodeEncodeError。
+# 统一改成 UTF-8，无法编码的字符降级替换，保证脚本在任何终端都能跑完。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(__file__).resolve().parent.parent
 API_DOC = ROOT / "docs" / "API.md"
 API_DIR = ROOT / "server" / "internal" / "api"

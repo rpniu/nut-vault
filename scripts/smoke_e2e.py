@@ -23,6 +23,13 @@ import zipfile
 from urllib.parse import quote
 from typing import Any
 
+# Windows 控制台默认编码是 GBK，输出里的 ✓ 与中文会直接抛 UnicodeEncodeError。
+# 统一改成 UTF-8，无法编码的字符降级替换，保证脚本在任何终端都能跑完。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def make_png() -> bytes:
     """生成 1x1 的合法 PNG，用于验证缩略图链路。"""
     import struct
