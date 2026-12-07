@@ -62,6 +62,13 @@ func run() error {
 
 	apiSrv := api.New(cfg, st, authSvc, version)
 
+	// 启动时扫描一次元数据与磁盘的一致性，只列出差异，不做任何改动（决策 5）。
+	if count, err := apiSrv.ScanConsistency(context.Background()); err != nil {
+		log.Printf("启动时一致性扫描失败: %v", err)
+	} else if count > 0 {
+		log.Printf("一致性扫描发现 %d 处差异，请在管理页「差异校准」中处理", count)
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           apiSrv.Handler(),

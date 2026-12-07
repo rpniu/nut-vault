@@ -288,6 +288,67 @@ func (s *Store) ListDescendants(ctx context.Context, path string) ([]*model.Reso
 	return list, nil
 }
 
+// ListAllActive 列出全部未删除资源，用于一致性扫描与统计。
+//
+// 十万级资源一次性载入内存可接受；扫描是低频操作，不做分页。
+func (s *Store) ListAllActive(ctx context.Context) ([]*model.Resource, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+resourceColumns+` FROM resources r WHERE r.deleted_at IS NULL ORDER BY r.path ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("列出全部资源失败: %w", err)
+	}
+	defer rows.Close()
+
+	list := []*model.Resource{}
+	for rows.Next() {
+		r, err := scanResource(rows)
+		if err != nil {
+			return nil, fmt.Errorf("扫描资源失败: %w", err)
+		}
+		list = append(list, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历资源失败: %w", err)
+	}
+	return list, nil
+}
+
+// DeleteActiveTree 删除未删除资源及其全部子孙的记录。返回被删除的记录数。
+//
+// 用于一致性校准中「库有、磁盘无」的记录清理；物理文件本就不存在。
+func (s *Store) DeleteActiveTree(ctx context.Context, id string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	var path string
+	err = tx.QueryRowContext(ctx,
+		`SELECT path FROM resources WHERE id = ? AND deleted_at IS NULL`, id).Scan(&path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("读取资源路径失败: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`DELETE FROM resources WHERE path = ? OR path LIKE ? ESCAPE '\'`, path, likePrefix(path))
+	if err != nil {
+		return 0, fmt.Errorf("删除资源记录失败: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("读取影响行数失败: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return int(affected), nil
+}
+
 // SetEncrypted 更新资源的加密标记。
 //
 // 加密压缩包在列目录树时即可识别，识别结果回写到记录中，供列表接口直接下发。

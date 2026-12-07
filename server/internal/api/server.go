@@ -28,6 +28,8 @@ type Server struct {
 	now func() time.Time
 	// freeSpace 返回指定路径所在卷的可用字节数，测试可注入。
 	freeSpace func(path string) (uint64, error)
+	// consistency 缓存最近一次一致性扫描的结果。
+	consistency consistencyState
 }
 
 // New 创建接口层实例并注册路由。
@@ -78,6 +80,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/trash/{id}/restore", s.adminOnly(http.HandlerFunc(s.handleRestoreTrash)))
 	s.mux.Handle("DELETE /api/trash/{id}", s.adminOnly(http.HandlerFunc(s.handlePurgeTrash)))
 	s.mux.Handle("DELETE /api/trash", s.adminOnly(http.HandlerFunc(s.handleEmptyTrash)))
+	s.mux.Handle("GET /api/consistency/diff", s.adminOnly(http.HandlerFunc(s.handleConsistencyDiff)))
+	s.mux.Handle("POST /api/consistency/resolve", s.adminOnly(http.HandlerFunc(s.handleConsistencyResolve)))
 
 	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
 	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))
