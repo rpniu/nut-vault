@@ -291,7 +291,7 @@ class ApiService {
   /// 修改登录密码。
   Future<void> changePassword(String oldPassword, String newPassword) async {
     try {
-      await _dio.post<dynamic>(
+      await _dio.patch<dynamic>(
         '/api/auth/password',
         data: <String, dynamic>{'old_password': oldPassword, 'new_password': newPassword},
       );
