@@ -273,8 +273,14 @@ HTTP 明文传输密码与 JWT，适用于可信局域网；暴露到公网前�
 | 59 | 下载落盘 | 各平台默认位置（Web 触发浏览器下载 / 移动端存系统下载目录 / 桌面端弹选择框） |
 | 60 | 登录体验 | 启动时检查本地 token：有效直接进主页，过期则用 refresh token 自动续期，失败才跳登录页 |
 | 61 | 服务端地址 | 在登录页配置（首次使用必填） |
+| 74 | 桌面播放后端 | fvp（libmdk），Windows 与 Linux 自动接管；移动端仍用官方 `video_player` |
+| 75 | Android 联网与明文 | 主清单声明 `INTERNET` 权限并开启 `usesCleartextTraffic` |
 
 Riverpod 编译安全、无 BuildContext 依赖，列表分页、预览状态、登录态各自拆成独立 provider。
+
+桌面播放后端选 fvp 而非 `video_player_win`（决策 74）：后者的自研 HTTP 字节流写死 HTTPS（`WinHttpConnect` 用 `INTERNET_DEFAULT_HTTPS_PORT`、`WinHttpOpenRequest` 带 `WINHTTP_FLAG_SECURE`），带 `httpHeaders` 时无法访问 `http://` 自建服务；不带 header 时退回 Media Foundation 自带网络栈，又带不了 Bearer 头。fvp 实现同一 `VideoPlayerPlatform` 接口，Windows 与 Linux 通过 `dartPluginClass` 自动注册，不需要改 `main()`；代价是每架构约 10 MB 的 libmdk 与 FFmpeg。
+
+Android 侧两条约束（决策 75）：`INTERNET` 权限只写在 debug 与 profile 清单里，不会合并进 release，正式包必须自己在主清单声明，否则完全无法联网；明文 HTTP 默认被禁（targetSdk ≥ 28），而 ExoPlayer 等 Java HTTP 栈受该策略限制、dart:io 原始套接字不受限，不开 `usesCleartextTraffic` 时表现为「登录、列表、下载都正常，视频流式却报 Source error」。自建服务常见 http 局域网部署，因此开启明文；若要只允许 HTTPS，应改为 network security config 按域白名单放行。
 
 ### 预览交互
 
@@ -283,9 +289,16 @@ Riverpod 编译安全、无 BuildContext 依赖，列表分页、预览状态、
 | 62 | 图片预览 | 双指/滚轮缩放、拖动平移、单击显示或隐藏工具栏、左右滑动切换上下张 |
 | 63 | 切换列表来源 | 进入预览时先拉取当前条件下的完整有序列表，再在列表内切换 |
 | 64 | 视频预览 | 播放/暂停、进度拖动、倍速（0.5x~2x）、全屏、音量 |
+| 73 | 视频播放方式 | 两种并存：直接播放（流式）与下载后播放（先取到本地再播），由用户在预览页选择 |
 | 65 | 文本与 PDF | 文本带行号、可选中复制；PDF 应用内渲染、缩放、翻页、页码跳转 |
 | 66 | 压缩包预览 | 目录树 + 右侧预览区（点击文件就地预览） |
 | 67 | 加密文件 | 打开前提示输入密码，密码经客户端加密后存服务端备份 |
+
+视频播放有两条路径，由用户在预览页选择，不做自动回退（决策 73）：「直接播放」走流式，「下载后播放」先把文件取到本地再交给播放后端。
+
+流式路径按平台取数：Windows 与 Linux 由 fvp 接管、用 `avio.headers` 下发鉴权头，Android / iOS / macOS 沿用官方 `video_player` 的 `httpHeaders`。下载后播放用带鉴权头的 dio 取到本地临时文件（Web 为 Blob URL）后本地播放，代价是大文件要等下完并占用临时空间，换来的是任何鉴权方式与任何播放后端都能播。
+
+Web 端不提供流式：`<video>` 无法携带 `Authorization` 头，而服务端只接受 Bearer 头，因此「直接播放」在 Web 上置灰并说明原因，「下载后播放」可用。
 
 预览页的切换列表与列表页的游标分页是两套数据：列表页按页加载（50 条/页），预览页进入时一次性拉取当前条件下的完整有序列表，保证左右切换范围完整。
 
