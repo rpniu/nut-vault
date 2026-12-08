@@ -79,8 +79,9 @@ abstract class DownloadPlatform {
     Dio dio,
     String url,
     String fileName,
-    ProgressCallback? onProgress,
-  );
+    ProgressCallback? onProgress, {
+    CancelToken? cancelToken,
+  });
 
   /// 把临时文件写入最终位置；用户取消返回 null。
   Future<String?> saveTempFile(
@@ -133,9 +134,10 @@ class SystemDownloadPlatform implements DownloadPlatform {
     Dio dio,
     String url,
     String fileName,
-    ProgressCallback? onProgress,
-  ) {
-    return platform.downloadToTemp(dio, url, fileName, onProgress);
+    ProgressCallback? onProgress, {
+    CancelToken? cancelToken,
+  }) {
+    return platform.downloadToTemp(dio, url, fileName, onProgress, cancelToken: cancelToken);
   }
 
   @override

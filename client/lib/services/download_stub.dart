@@ -38,8 +38,9 @@ Future<TempFile> downloadToTemp(
   Dio dio,
   String url,
   String fileName,
-  ProgressCallback? onProgress,
-) async {
+  ProgressCallback? onProgress, {
+  CancelToken? cancelToken,
+}) async {
   throw UnsupportedError('当前平台不支持下载到临时文件');
 }
 

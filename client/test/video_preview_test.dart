@@ -1,0 +1,231 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nutvault/core/prefs.dart';
+import 'package:nutvault/models/resource.dart';
+import 'package:nutvault/services/api_service.dart';
+import 'package:nutvault/services/playback_service.dart';
+import 'package:nutvault/services/providers.dart';
+import 'package:nutvault/widgets/preview/video_preview.dart';
+import 'package:video_player/video_player.dart';
+
+import 'support/mock_api.dart';
+
+/// 记录调用参数的播放平台替身。
+///
+/// 控制器用真实的 VideoPlayerController：测试环境没有平台播放器实现，
+/// initialize() 会抛 MissingPluginException，正好覆盖失败分支。
+class FakePlaybackPlatform implements PlaybackPlatform {
+  FakePlaybackPlatform({
+    this.streaming = true,
+    this.streamingError,
+    this.downloadError,
+    this.hangDownload = false,
+  });
+
+  final bool streaming;
+  final Object? streamingError;
+  final Object? downloadError;
+
+  /// 为 true 时下载一直不返回，用于验证进度与取消。
+  final bool hangDownload;
+
+  Uri? streamingUri;
+  Map<String, String>? streamingHeaders;
+  String? downloadPath;
+  String? downloadName;
+  CancelToken? downloadToken;
+  int released = 0;
+
+  final Completer<PreparedPlayback> _pending = Completer<PreparedPlayback>();
+
+  @override
+  bool get streamingSupported => streaming;
+
+  @override
+  PreparedPlayback prepareStreaming(Uri uri, {Map<String, String>? headers}) {
+    streamingUri = uri;
+    streamingHeaders = headers;
+    if (streamingError != null) throw streamingError!;
+    return _prepared();
+  }
+
+  @override
+  Future<PreparedPlayback> prepareDownloaded(
+    Dio dio,
+    String path,
+    String fileName, {
+    ProgressCallback? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    downloadPath = path;
+    downloadName = fileName;
+    downloadToken = cancelToken;
+    onProgress?.call(512, 1024);
+    if (downloadError != null) throw downloadError!;
+    if (hangDownload) return _pending.future;
+    return _prepared();
+  }
+
+  PreparedPlayback _prepared() {
+    final VideoPlayerController controller = _FakeController();
+    return PreparedPlayback(
+      controller: controller,
+      release: () async {
+        released++;
+        await controller.dispose();
+      },
+    );
+  }
+}
+
+/// 初始化立即失败的控制器，模拟测试环境没有平台播放器实现。
+class _FakeController extends VideoPlayerController {
+  _FakeController() : super.networkUrl(Uri.parse('http://localhost:8080/x.mp4'));
+
+  @override
+  Future<void> initialize() async => throw StateError('没有平台播放器');
+
+  @override
+  Future<void> play() async {}
+}
+
+Resource makeVideo() {
+  return Resource(
+    id: 'v1',
+    type: 'file',
+    name: 'clip.mp4',
+    path: '/clip.mp4',
+    parentPath: '/',
+    kind: 'video',
+    size: 2048,
+  );
+}
+
+Future<Prefs> buildLoggedInPrefs() async {
+  final Prefs prefs = await buildTestPrefs();
+  await prefs.saveSession(
+    const AuthTokens(accessToken: 'token-1', refreshToken: 'refresh-1'),
+  );
+  return prefs;
+}
+
+Future<void> pumpVideo(
+  WidgetTester tester,
+  ApiService api,
+  Prefs prefs,
+  FakePlaybackPlatform platform,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        apiServiceProvider.overrideWithValue(api),
+      ],
+      child: MaterialApp(
+        home: Scaffold(body: VideoPreview(resource: makeVideo(), platform: platform)),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
+void main() {
+  testWidgets('进入后提供直接播放与下载后播放两个入口', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform();
+
+    await pumpVideo(tester, api, prefs, platform);
+
+    expect(find.text('直接播放'), findsOneWidget);
+    expect(find.text('下载后播放'), findsOneWidget);
+    expect(find.text('clip.mp4'), findsOneWidget);
+    // 未选择播放方式前不应创建播放源。
+    expect(platform.streamingUri, isNull);
+    expect(platform.downloadPath, isNull);
+  });
+
+  testWidgets('流式不可用时禁用直接播放并说明原因', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform(streaming: false);
+
+    await pumpVideo(tester, api, prefs, platform);
+
+    final FilledButton button = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(button.onPressed, isNull);
+    expect(find.textContaining('浏览器无法为视频请求携带鉴权头'), findsOneWidget);
+  });
+
+  testWidgets('直接播放把地址与鉴权头交给播放后端', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform();
+
+    await pumpVideo(tester, api, prefs, platform);
+    await tester.tap(find.text('直接播放'));
+    await tester.pump();
+
+    expect(platform.streamingUri.toString(), 'http://localhost:8080/api/resources/v1/file');
+    expect(platform.streamingHeaders?['Authorization'], 'Bearer token-1');
+    // 测试环境没有平台播放器，初始化失败后应释放播放源并给出提示。
+    expect(find.textContaining('视频无法播放'), findsOneWidget);
+    expect(platform.released, 1);
+  });
+
+  testWidgets('下载后播放显示进度并可取消', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform(hangDownload: true);
+
+    await pumpVideo(tester, api, prefs, platform);
+    await tester.tap(find.text('下载后播放'));
+    await tester.pump();
+
+    expect(platform.downloadPath, '/api/resources/v1/file');
+    expect(platform.downloadName, 'clip.mp4');
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+
+    expect(platform.downloadToken?.isCancelled, isTrue);
+  });
+
+  testWidgets('下载被取消后给出提示并可重新选择', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform(
+      downloadError: DioException(
+        requestOptions: RequestOptions(path: '/api/resources/v1/file'),
+        type: DioExceptionType.cancel,
+      ),
+    );
+
+    await pumpVideo(tester, api, prefs, platform);
+    await tester.tap(find.text('下载后播放'));
+    await tester.pump();
+
+    expect(find.text('已取消下载'), findsOneWidget);
+    expect(find.text('直接播放'), findsOneWidget);
+  });
+
+  testWidgets('下载失败时显示原因', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform(
+      downloadError: ApiException('磁盘空间不足', statusCode: 507),
+    );
+
+    await pumpVideo(tester, api, prefs, platform);
+    await tester.tap(find.text('下载后播放'));
+    await tester.pump();
+
+    expect(find.textContaining('下载失败'), findsOneWidget);
+  });
+}

@@ -106,14 +106,21 @@ Future<TempFile> downloadToTemp(
   Dio dio,
   String url,
   String fileName,
-  ProgressCallback? onProgress,
-) async {
+  ProgressCallback? onProgress, {
+  CancelToken? cancelToken,
+}) async {
   final Directory dir = await getTemporaryDirectory();
   final String path =
       '${dir.path}${Platform.pathSeparator}nv-${DateTime.now().microsecondsSinceEpoch}-$fileName';
 
   try {
-    await dio.download(url, path, onReceiveProgress: onProgress, deleteOnError: true);
+    await dio.download(
+      url,
+      path,
+      onReceiveProgress: onProgress,
+      deleteOnError: true,
+      cancelToken: cancelToken,
+    );
   } on Object {
     await deleteTemp(path);
     rethrow;

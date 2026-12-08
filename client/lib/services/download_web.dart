@@ -59,8 +59,9 @@ Future<TempFile> downloadToTemp(
   Dio dio,
   String url,
   String fileName,
-  ProgressCallback? onProgress,
-) async {
+  ProgressCallback? onProgress, {
+  CancelToken? cancelToken,
+}) async {
   throw UnsupportedError('浏览器由下载行为接管，不写入临时文件');
 }
 

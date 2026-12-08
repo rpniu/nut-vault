@@ -1,38 +1,61 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../format/display.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
+import '../../services/playback_service.dart';
 import '../../services/providers.dart';
 
 /// 视频预览：播放暂停、进度拖动、倍速、音量与全屏（决策 64）。
+///
+/// 进入后不自动播放，由用户选播放方式（决策 73）：直接播放走流式，
+/// 下载后播放先把文件取到本地再播。Web 端不提供流式，入口置灰并说明原因。
 class VideoPreview extends ConsumerStatefulWidget {
-  const VideoPreview({super.key, required this.resource, this.onFullscreenChanged});
+  const VideoPreview({
+    super.key,
+    required this.resource,
+    this.onFullscreenChanged,
+    this.platform,
+  });
 
   final Resource resource;
+
+  /// 视频全屏时隐藏顶栏，退出后恢复。
   final ValueChanged<bool>? onFullscreenChanged;
+
+  /// 测试用：替换各平台的播放源准备方式。
+  final PlaybackPlatform? platform;
 
   @override
   ConsumerState<VideoPreview> createState() => _VideoPreviewState();
 }
 
 class _VideoPreviewState extends ConsumerState<VideoPreview> {
+  PreparedPlayback? _prepared;
   VideoPlayerController? _controller;
+  CancelToken? _cancelToken;
   String? _error;
   bool _fullscreen = false;
+  bool _downloading = false;
+  double _downloadProgress = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  PlaybackPlatform get _platform => widget.platform ?? const SystemPlaybackPlatform();
 
   @override
   void dispose() {
-    _controller?.removeListener(_onTick);
-    _controller?.dispose();
+    // 退出预览即中止下载并释放播放源，临时文件随之删除。
+    _cancelToken?.cancel('界面已关闭');
+    final PreparedPlayback? prepared = _prepared;
+    if (prepared != null) {
+      prepared.controller.removeListener(_onTick);
+      unawaited(prepared.release());
+    }
     super.dispose();
   }
 
@@ -40,28 +63,93 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _load() async {
+  /// 流式播放：地址与鉴权头交给播放后端。
+  Future<void> _startStreaming() async {
     final ApiService api = ref.read(apiServiceProvider);
     final String? token = ref.read(prefsProvider).accessToken;
-
-    final VideoPlayerController controller = VideoPlayerController.networkUrl(
-      Uri.parse(api.fileUrl(widget.resource.id)),
-      httpHeaders: <String, String>{
-        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-      },
-    );
+    setState(() => _error = null);
 
     try {
-      await controller.initialize();
-      controller.addListener(_onTick);
-      await controller.play();
+      final PreparedPlayback prepared = _platform.prepareStreaming(
+        Uri.parse(api.fileUrl(widget.resource.id)),
+        headers: token == null || token.isEmpty
+            ? null
+            : <String, String>{'Authorization': 'Bearer $token'},
+      );
+      await _attach(prepared);
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _error = '视频无法播放：$err');
+    }
+  }
+
+  /// 下载后播放：带鉴权头取到本地再播，可取消。
+  Future<void> _startDownloaded() async {
+    final ApiService api = ref.read(apiServiceProvider);
+    final CancelToken token = CancelToken();
+    _cancelToken = token;
+    setState(() {
+      _error = null;
+      _downloading = true;
+      _downloadProgress = 0;
+    });
+
+    try {
+      final PreparedPlayback prepared = await _platform.prepareDownloaded(
+        api.dio,
+        '/api/resources/${widget.resource.id}/file',
+        widget.resource.name,
+        onProgress: (int received, int total) {
+          if (!mounted || total <= 0) return;
+          setState(() => _downloadProgress = received / total);
+        },
+        cancelToken: token,
+      );
       if (!mounted) {
-        await controller.dispose();
+        await prepared.release();
         return;
       }
-      setState(() => _controller = controller);
+      setState(() => _downloading = false);
+      await _attach(prepared);
+    } on DioException catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _error = CancelToken.isCancel(err)
+            ? '已取消下载'
+            : '下载失败：${ApiService.toApiException(err).message}';
+      });
     } catch (err) {
-      await controller.dispose();
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _error = '下载失败：$err';
+      });
+    } finally {
+      _cancelToken = null;
+    }
+  }
+
+  void _cancelDownload() {
+    _cancelToken?.cancel('用户取消');
+  }
+
+  /// 初始化控制器并开始播放；失败时释放播放源并显示原因。
+  Future<void> _attach(PreparedPlayback prepared) async {
+    try {
+      await prepared.controller.initialize();
+      prepared.controller.addListener(_onTick);
+      await prepared.controller.play();
+      if (!mounted) {
+        await prepared.release();
+        return;
+      }
+      setState(() {
+        _prepared = prepared;
+        _controller = prepared.controller;
+      });
+    } catch (err) {
+      await prepared.release();
       if (!mounted) return;
       setState(() => _error = '视频无法播放：$err');
     }
@@ -100,20 +188,81 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
 
   @override
   Widget build(BuildContext context) {
-    if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-        ),
-      );
-    }
-
     final VideoPlayerController? controller = _controller;
-    if (controller == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    if (controller == null) return _launcher(context);
+    return _player(controller);
+  }
 
+  /// 未开始播放时的入口页。
+  Widget _launcher(BuildContext context) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    final bool streaming = _platform.streamingSupported;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(iconForKind(widget.resource.kind), size: 56, color: colors.onSurfaceVariant),
+            const SizedBox(height: 12),
+            Text(
+              widget.resource.name,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.onSurface, fontSize: 16),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              formatBytes(widget.resource.size),
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+            ),
+            const SizedBox(height: 24),
+            if (_error != null) ...<Widget>[
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_downloading) ...<Widget>[
+              LinearProgressIndicator(value: _downloadProgress == 0 ? null : _downloadProgress),
+              const SizedBox(height: 12),
+              TextButton(onPressed: _cancelDownload, child: const Text('取消')),
+            ] else ...<Widget>[
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: streaming ? _startStreaming : null,
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('直接播放'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _startDownloaded,
+                    icon: const Icon(Icons.download_outlined),
+                    label: const Text('下载后播放'),
+                  ),
+                ],
+              ),
+              if (!streaming) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  '浏览器无法为视频请求携带鉴权头，请使用下载后播放',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _player(VideoPlayerController controller) {
     final VideoPlayerValue value = controller.value;
     final Duration duration = value.duration;
     final Duration position = value.position;
@@ -190,10 +339,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                 onSelected: (double volume) => _controller?.setVolume(volume),
                 itemBuilder: (BuildContext context) => <PopupMenuEntry<double>>[
                   for (final double volume in <double>[0, 0.25, 0.5, 0.75, 1])
-                    PopupMenuItem<double>(
-                      value: volume,
-                      child: Text('${(volume * 100).round()}%'),
-                    ),
+                    PopupMenuItem<double>(value: volume, child: Text('${(volume * 100).round()}%')),
                 ],
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),

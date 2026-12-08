@@ -96,8 +96,9 @@ class FakePlatform implements DownloadPlatform {
     Dio dio,
     String url,
     String fileName,
-    ProgressCallback? onProgress,
-  ) async {
+    ProgressCallback? onProgress, {
+    CancelToken? cancelToken,
+  }) async {
     if (failWith != null) throw failWith!;
     onProgress?.call(5, 5);
     tempDownloads.add(fileName);
