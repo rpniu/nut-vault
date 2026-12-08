@@ -1,0 +1,9 @@
+# NutVault Android 发布签名配置模板：复制为同目录 key.properties 后填写真实值。
+# key.properties 含明文密码，已加入 .gitignore 不入库；缺失或未填全时回退 debug 签名。
+# storeFile 支持绝对路径，或相对 client/android/ 的相对路径（如 nutvault-release.jks）。
+# 生成密钥库（keytool 默认 PKCS12 格式，AGP 两种格式都支持）：
+#   keytool -genkey -v -keystore nutvault-release.jks -alias nutvault -keyalg RSA -keysize 2048 -validity 10000
+storeFile=
+storePassword=
+keyAlias=
+keyPassword=

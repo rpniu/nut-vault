@@ -17,6 +17,14 @@ node_modules/
 # 本地配置文件（含密钥），示例见 server/.env.example
 .env
 
+# Android 签名密钥与本地配置（含密钥），模板见 client/android/key.properties.example
+/client/android/key.properties
+*.jks
+*.keystore
+
+# Flutter 工具本地状态
+/client/.flutter_tool_state
+
 # 工作记忆（非项目代码）
 .workbuddy/
 
