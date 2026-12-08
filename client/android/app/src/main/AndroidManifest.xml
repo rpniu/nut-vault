@@ -1,8 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 正式包必须自己声明联网权限：debug 与 profile 清单里的声明不会合并进 release。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- 自建服务常见 http 局域网部署，而 ExoPlayer 等 Java HTTP 栈受明文策略限制：
+         不开这一项时 dio（dart:io 原始套接字）能登录与下载，视频流式却报 Source error。 -->
     <application
         android:label="nutvault"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
