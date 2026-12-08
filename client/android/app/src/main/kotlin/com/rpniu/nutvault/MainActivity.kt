@@ -1,4 +1,4 @@
-package com.nutvault.nutvault
+package com.rpniu.nutvault
 
 import android.app.Activity
 import android.content.ContentValues
