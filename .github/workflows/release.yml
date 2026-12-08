@@ -1,8 +1,9 @@
 # 发布流水线：推送 v* 标签时自动构建客户端并上传到 GitHub Release。
 #
-# 为什么拆成 test / android / ios / release 四个作业：
-# - 两个构建作业并行，各自只装自己需要的工具链（Android 要 JDK，iOS 要 macOS）；
-# - Release 只在两个产物都就绪后创建一次，避免两个作业并发写同一个 Release 冲突；
+# 为什么拆成 test / android / ios / windows / release 五个作业：
+# - 三个构建作业并行，各自只装自己需要的工具链（Android 要 JDK，iOS 要 macOS，
+#   Windows 要 MSVC 工具链）；
+# - Release 只在全部产物都就绪后创建一次，避免多个作业并发写同一个 Release 冲突；
 # - 中间产物走 actions/artifact 传递，仓库内不落任何构建残留。
 #
 # 签名说明：
@@ -166,9 +167,45 @@ jobs:
           path: client/dist/*.ipa
           if-no-files-found: error
 
+  windows:
+    name: 构建 Windows zip
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 拉取依赖
+        run: flutter pub get
+        working-directory: client
+
+      - name: 构建 release
+        run: flutter build windows --release
+        working-directory: client
+
+      - name: 打包发布 zip
+        # Windows 端产物是 exe + dll + data 目录的组合，必须整体打包；
+        # PDF 预览的 pdfium 在首次构建时联网下载，CI 环境可直接拉取。
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-$v-windows.zip"
+        working-directory: client
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: client/dist/*.zip
+          if-no-files-found: error
+
   release:
     name: 上传到 GitHub Release
-    needs: [android, ios]
+    needs: [android, ios, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
