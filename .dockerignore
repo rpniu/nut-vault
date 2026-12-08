@@ -1,0 +1,20 @@
+# 构建上下文只保留 admin 与 server 源码；其余目录既不参与镜像构建，
+# 也会把运行时数据、密钥与仓库历史带进构建上下文。
+.git
+.github
+.idea
+.vscode
+.workbuddy
+.vscode/
+client
+docs
+scripts
+data
+uploads
+*.md
+*.exe
+*.test
+.env
+**/node_modules
+**/__pycache__
+server/nutvault

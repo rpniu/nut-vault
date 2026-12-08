@@ -14,7 +14,7 @@ node_modules/
 *.test
 /server/nutvault
 
-# 本地配置文件（含密钥），示例见 server/.env.example
+# 本地配置文件（含密钥），示例见 .env.example
 .env
 
 # Android 签名密钥与本地配置（含密钥），模板见 client/android/key.properties.example
