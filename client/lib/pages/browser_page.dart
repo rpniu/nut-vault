@@ -1,5 +1,4 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +9,7 @@ import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
 import '../services/providers.dart';
+import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
 import '../widgets/directory_tree.dart';
 import '../widgets/resource_views.dart';
@@ -78,20 +78,29 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     final List<PlatformFile> picked = await FilePicker.pickFiles(dialogTitle: '选择要上传的文件');
     if (picked.isEmpty) return;
 
-    final List<UploadFile> files = <UploadFile>[];
-    for (final PlatformFile file in picked) {
-      final String? path = file.path;
-      // Web 端只有 blob，移动端部分来源也没有本地路径，只能读入内存。
-      Uint8List? bytes;
-      if (kIsWeb || path == null) {
-        bytes = await file.readAsBytes();
-      }
-      final int size = file.lengthSync() ?? bytes?.length ?? 0;
-      files.add(UploadFile(name: file.name, size: size, path: path, bytes: bytes));
+    final PickedUploads resolved = await resolvePickedEntries(
+      picked
+          .map(
+            (PlatformFile file) => PickedEntry(
+              name: file.name,
+              path: file.path,
+              reportedLength: file.lengthSync(),
+              readLength: file.length,
+              readBytes: file.readAsBytes,
+            ),
+          )
+          .toList(),
+    );
+
+    if (resolved.skipped.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已跳过无法读取大小或为空的文件：${resolved.skipped.join('、')}')),
+      );
     }
+    if (resolved.files.isEmpty) return;
 
     ref.read(uploadQueueProvider.notifier).enqueue(
-          files,
+          resolved.files,
           targetPath: ref.read(currentPathProvider),
         );
     if (mounted) await _openUploadPanel();
