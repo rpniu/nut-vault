@@ -10,7 +10,7 @@ NutVault：Go 服务端（内嵌 Vue 3 管理页）+ Flutter 客户端。接口�
 - 测试不写工作区、不发真实网络请求：服务端用内存库，客户端用 `client/test/support/mock_api.dart`。临时连本地服务端的 live 测试跑完即删。
 - 测试红了先判断是代码错还是期望过时，不应直接改期望值让测试变绿。
 - Go 命令带 `GOPROXY=https://goproxy.cn,direct`（默认代理返回 502）；npm 用 `registry.npmmirror.com`。新增依赖用 `go get`，不应执行 `go mod tidy`（会删掉已声明但尚未被引用的依赖）。
-- Android 构建要求 Gradle ≥ 9.3.1（AGP 9.1.0 硬性要求）；`client/android/gradle.properties` 的堆、并行度与 Kotlin 增量设置不应改回默认。
+- Android 构建要求 Gradle ≥ 9.5.0、AGP ≥ 9.3.1、Kotlin Gradle Plugin ≥ 2.4.20（Flutter 3.50.2 模板默认值；低于 AGP 9.1.1 / Gradle 9.3.1 / Kotlin 2.4.10 时 Flutter 的依赖校验会中止构建）；`client/android/gradle.properties` 的堆、并行度与 Kotlin 增量设置不应改回默认。
 
 ## 2. 偏离默认的写法
 

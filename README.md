@@ -107,7 +107,7 @@ flutter build web --release       # Web
 
 服务端地址按运行环境填写：真机填局域网 IP（如 `http://192.168.1.10:8080`），Android 模拟器用 `http://10.0.2.2:8080`，桌面与 Web 用 `http://localhost:8080`。
 
-Android 构建要求 Gradle 9.3.1 及以上（AGP 9.1 的硬性要求）；首次构建需拉取依赖，耗时明显长于后续构建。
+Android 构建要求 Gradle 9.5.0、AGP 9.3.1 与 Kotlin Gradle Plugin 2.4.20（Flutter 3.50.2 模板默认值）；首次构建需拉取依赖，耗时明显长于后续构建。
 
 ### 开发模式
 
