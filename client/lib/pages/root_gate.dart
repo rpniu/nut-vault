@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auth_providers.dart';
 import 'browser_page.dart';
+import 'change_password_page.dart';
 import 'login_page.dart';
 
-/// 启动入口：按登录态决定显示启动页、登录页还是首页。
+/// 启动入口：按登录态决定显示启动页、登录页、强制改密页还是首页。
 class RootGate extends ConsumerStatefulWidget {
   const RootGate({super.key});
 
@@ -31,6 +32,10 @@ class _RootGateState extends ConsumerState<RootGate> {
       case AuthStatus.signedOut:
         return const LoginPage();
       case AuthStatus.signedIn:
+        // 待改密账号只能停留在改密页（决策 24），服务端对业务接口同样返回 403。
+        if (auth.user?.mustChangePassword ?? false) {
+          return const ChangePasswordPage();
+        }
         return BrowserPage(user: auth.user);
     }
   }

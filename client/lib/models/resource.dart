@@ -107,11 +107,15 @@ class User {
     required this.id,
     required this.username,
     required this.role,
+    this.mustChangePassword = false,
   });
 
   final int id;
   final String username;
   final String role;
+
+  /// 是否待改密（决策 24）。为真时服务端只放行改密与登录态接口。
+  final bool mustChangePassword;
 
   bool get isAdmin => role == 'admin';
 
@@ -120,6 +124,7 @@ class User {
       id: (json['id'] as num?)?.toInt() ?? 0,
       username: json['username'] as String? ?? '',
       role: json['role'] as String? ?? 'user',
+      mustChangePassword: json['must_change_password'] as bool? ?? false,
     );
   }
 }

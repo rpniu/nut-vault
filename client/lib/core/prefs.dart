@@ -62,9 +62,15 @@ class Prefs {
 
     final User? current = tokens.user;
     if (current != null) {
+      // 待改密标记一并缓存（决策 24），否则离线启动时会绕过强制改密。
       await _prefs.setString(
         PrefsKeys.user,
-        jsonEncode(<String, Object>{'id': current.id, 'username': current.username, 'role': current.role}),
+        jsonEncode(<String, Object>{
+          'id': current.id,
+          'username': current.username,
+          'role': current.role,
+          'must_change_password': current.mustChangePassword,
+        }),
       );
     }
   }
