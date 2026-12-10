@@ -34,9 +34,20 @@ Authorization: Bearer <access token>
 | 状态码 | 含义 |
 | --- | --- |
 | `401` | 未携带 token、token 无效或已过期 |
-| `403` | 已登录但权限不足（普通用户调用管理员接口） |
+| `403` | 已登录但权限不足（普通用户调用管理员接口），或账号待改密 |
 
 access token 为 JWT，短期有效；过期后用 refresh token 换新（决策 15）。
+
+### 首次登录强制改密
+
+所有账号在以下三种情况下被标记为待改密（决策 24）：服务端自动创建的管理员、
+管理员创建的用户、管理员重置他人密码。标记为真的账号登录成功后，除
+`/api/auth/me`、`/api/auth/password`、`/api/auth/refresh`、`/api/auth/logout`
+外，其余接口一律返回 `403` `{"error": "请先修改密码"}`，直到调用
+`PATCH /api/auth/password` 改密成功。
+
+放行续期接口是为了避免 access token 过期后无法换新而被卡死；标记随新签发的
+access token 一起失效，即改密后拿到的 token 不再受该限制。
 
 ### 权限分级
 
@@ -94,7 +105,7 @@ access token 为 JWT，短期有效；过期后用 refresh token 换新（决策
   "access_token": "eyJ...",
   "refresh_token": "b7f3...",
   "expires_in": 900,
-  "user": { "id": 1, "username": "admin", "role": "admin" }
+  "user": { "id": 1, "username": "admin", "role": "admin", "must_change_password": true }
 }
 ```
 
@@ -103,6 +114,7 @@ access token 为 JWT，短期有效；过期后用 refresh token 换新（决策
 | `access_token` | JWT，每次请求带在 `Authorization` 头 |
 | `refresh_token` | 随机串，存数据库，退出或禁用用户时删除 |
 | `expires_in` | access token 有效期（秒），默认 900 |
+| `user.must_change_password` | 为 `true` 时客户端应引导用户改密；见「首次登录强制改密」 |
 
 **响应 401** — `{"error": "用户名或密码错误"}`
 
@@ -122,7 +134,7 @@ access token 为 JWT，短期有效；过期后用 refresh token 换新（决策
 
 ### `GET /api/auth/me`
 
-**响应 200** — `{"id": 1, "username": "admin", "role": "admin"}`
+**响应 200** — `{"id": 1, "username": "admin", "role": "admin", "must_change_password": false}`
 
 ### `PATCH /api/auth/password`
 
@@ -132,7 +144,8 @@ access token 为 JWT，短期有效；过期后用 refresh token 换新（决策
 { "old_password": "...", "new_password": "..." }
 ```
 
-**响应 204**。**响应 400** — 旧密码错误。
+**响应 204**。成功后清除待改密标记，客户端应重新登录以取得不带该标记的
+access token。**响应 400** — 旧密码错误。
 
 ---
 
@@ -621,6 +634,7 @@ logo #素材 :pdf    三者同时满足（AND）
       "username": "admin",
       "role": "admin",
       "disabled": false,
+      "must_change_password": false,
       "created_at": "...",
       "last_login_at": "..."
     }
@@ -634,7 +648,7 @@ logo #素材 :pdf    三者同时满足（AND）
 { "username": "alice", "password": "...", "role": "user" }
 ```
 
-**响应 201** — 用户对象
+**响应 201** — 用户对象，其中 `must_change_password` 恒为 `true`（新建账号首次登录必须改密）
 **响应 409** — 用户名已存在
 
 ### `PATCH /api/users/{id}`
@@ -643,6 +657,7 @@ logo #素材 :pdf    三者同时满足（AND）
 { "role": "admin", "disabled": true, "password": "..." }
 ```
 
+带 `password` 时重置密码并把该用户标记为待改密；不带则不改密码、不动该标记。
 禁用用户时同步删除其全部 refresh token（决策 15）。**响应 204**。
 
 ### `DELETE /api/users/{id}`
@@ -714,7 +729,7 @@ logo #素材 :pdf    三者同时满足（AND）
 | `304` | 未修改 | ETag 条件请求命中 |
 | `400` | 请求错误 | 参数非法、分片大小不符、缺少必填字段 |
 | `401` | 未认证 | 无 token、token 过期、登录失败 |
-| `403` | 无权限 | 普通用户调用管理员接口、密码错误 |
+| `403` | 无权限 | 普通用户调用管理员接口、密码错误、账号待改密 |
 | `404` | 不存在 | 资源、文件、路径不存在 |
 | `409` | 冲突 | 内容重复、目标路径占用、用户名已存在 |
 | `410` | 已过期 | 上传会话超时 |

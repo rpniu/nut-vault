@@ -23,6 +23,9 @@ type Claims struct {
 	UserID   int64  `json:"uid"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
+	// MustChangePassword 随 token 携带待改密标记（决策 24），供中间件拦截时免查库。
+	// 改密后签发的 token 该字段为 false，故客户端改密后需重新登录。
+	MustChangePassword bool `json:"mcp"`
 	jwt.RegisteredClaims
 }
 
@@ -38,9 +41,10 @@ type Tokens struct {
 func (s *Service) signAccess(u *User) (string, error) {
 	now := s.now()
 	claims := Claims{
-		UserID:   u.ID,
-		Username: u.Username,
-		Role:     u.Role,
+		UserID:             u.ID,
+		Username:           u.Username,
+		Role:               u.Role,
+		MustChangePassword: u.MustChangePassword,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   strconv.FormatInt(u.ID, 10),

@@ -23,6 +23,8 @@ const (
 	msgUnauthorized = "未登录或登录已过期"
 	msgForbidden    = "需要管理员权限"
 	msgInternal     = "服务器内部错误"
+	// msgMustChangePassword 是待改密账号访问受限接口时的文案（决策 24）。
+	msgMustChangePassword = "请先修改密码"
 )
 
 // identity 是当前请求的登录身份。
@@ -30,6 +32,8 @@ type identity struct {
 	UserID   int64
 	Username string
 	Role     string
+	// MustChangePassword 取自 token 载荷，供 /api/auth/me 返回（决策 24）。
+	MustChangePassword bool
 }
 
 // IsAdmin 返回当前身份是否为管理员。
@@ -137,9 +141,34 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 			return
 		}
 
-		id := identity{UserID: claims.UserID, Username: claims.Username, Role: claims.Role}
+		id := identity{
+			UserID:             claims.UserID,
+			Username:           claims.Username,
+			Role:               claims.Role,
+			MustChangePassword: claims.MustChangePassword,
+		}
+
+		// 待改密账号只能访问改密与登录态相关接口（决策 24）。标记取自 token 载荷，
+		// 不查库；改密后重新登录签发的 token 不再带该标记。
+		if claims.MustChangePassword && !mustChangeAllowed(r.URL.Path) {
+			writeError(w, http.StatusForbidden, msgMustChangePassword)
+			return
+		}
+
 		next.ServeHTTP(w, r.WithContext(withIdentity(r.Context(), id)))
 	})
+}
+
+// mustChangeAllowed 判断待改密账号是否可访问该路径（决策 24）。
+//
+// 放行续期接口是为了避免 access token 过期后无法换新而被卡死；放行 me 与
+// logout 让前端能识别待改密状态并允许退出。
+func mustChangeAllowed(path string) bool {
+	switch path {
+	case "/api/auth/me", "/api/auth/password", "/api/auth/refresh", "/api/auth/logout":
+		return true
+	}
+	return false
 }
 
 // adminOnly 在 authenticated 基础上要求管理员角色（决策 32）。

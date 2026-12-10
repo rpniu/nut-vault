@@ -122,10 +122,17 @@ func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 }
 
 // loginAs 创建用户并登录，返回 access token 与 refresh token。
+//
+// 新建账号默认待改密（决策 24），这里先改一次密码模拟用户完成首次改密，
+// 否则拿到的 token 会被中间件拦截，访问业务接口一律 403。
 func loginAs(t *testing.T, srv *Server, au *auth.Service, username, password, role string) (string, string) {
 	t.Helper()
-	if _, err := au.CreateUser(t.Context(), username, password, role); err != nil {
+	created, err := au.CreateUser(t.Context(), username, password, role)
+	if err != nil {
 		t.Fatalf("创建用户失败: %v", err)
+	}
+	if err := au.ChangePassword(t.Context(), created.ID, password, password); err != nil {
+		t.Fatalf("清除待改密标记失败: %v", err)
 	}
 	tokens, _, err := au.Login(t.Context(), username, password)
 	if err != nil {

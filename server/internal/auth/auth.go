@@ -49,12 +49,14 @@ var (
 
 // User 是用户记录，密码哈希不下发。
 type User struct {
-	ID          int64
-	Username    string
-	Role        string
-	Disabled    bool
-	CreatedAt   time.Time
-	LastLoginAt *time.Time
+	ID                 int64
+	Username           string
+	Role               string
+	Disabled           bool
+	// MustChangePassword 标记账号待改密（决策 24）。登录后除改密与续期外的接口一律 403。
+	MustChangePassword bool
+	CreatedAt          time.Time
+	LastLoginAt        *time.Time
 }
 
 // IsAdmin 返回用户是否为管理员。
@@ -89,13 +91,14 @@ type Service struct {
 // schema 是用户与 refresh token 的建表语句，重复执行不报错。
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS users (
-		id            INTEGER PRIMARY KEY AUTOINCREMENT,
-		username      TEXT NOT NULL UNIQUE,
-		password_hash TEXT NOT NULL,
-		role          TEXT NOT NULL CHECK (role IN ('admin', 'user')),
-		disabled      INTEGER NOT NULL DEFAULT 0,
-		created_at    TEXT NOT NULL,
-		last_login_at TEXT
+		id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+		username             TEXT NOT NULL UNIQUE,
+		password_hash        TEXT NOT NULL,
+		role                 TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+		disabled             INTEGER NOT NULL DEFAULT 0,
+		must_change_password INTEGER NOT NULL DEFAULT 0,
+		created_at           TEXT NOT NULL,
+		last_login_at        TEXT
 	)`,
 	`CREATE TABLE IF NOT EXISTS refresh_tokens (
 		token_hash TEXT PRIMARY KEY,
@@ -104,6 +107,50 @@ var schema = []string{
 		expires_at TEXT NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id)`,
+}
+
+// migrate 为已存在的 users 表补齐 must_change_password 列。
+//
+// 建表语句是 CREATE TABLE IF NOT EXISTS，对早于决策 24 的库不会加列，
+// 故单独探测后补列。重复执行不报错：已存在该列时直接跳过。
+func migrate(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(users)`)
+	if err != nil {
+		return fmt.Errorf("读取 users 表结构失败: %w", err)
+	}
+	exists := false
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dfltValue, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("扫描 users 表结构失败: %w", err)
+		}
+		if name == "must_change_password" {
+			exists = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("遍历 users 表结构失败: %w", err)
+	}
+	rows.Close()
+
+	if exists {
+		return nil
+	}
+	if _, err := db.Exec(
+		`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`,
+	); err != nil {
+		return fmt.Errorf("为 users 表补充 must_change_password 列失败: %w", err)
+	}
+	return nil
 }
 
 // NewService 创建鉴权服务并执行建表迁移。
@@ -138,6 +185,9 @@ func NewService(db *sql.DB, opts Options) (*Service, error) {
 			return nil, fmt.Errorf("执行鉴权建表语句 %d 失败: %w", i+1, err)
 		}
 	}
+	if err := migrate(db); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -147,21 +197,23 @@ func (s *Service) AccessTTL() time.Duration {
 }
 
 // userColumns 是用户查询的固定列清单。
-const userColumns = `id, username, role, disabled, created_at, last_login_at`
+const userColumns = `id, username, role, disabled, must_change_password, created_at, last_login_at`
 
 // scanUser 按 userColumns 的顺序扫描一行用户记录。
 func scanUser(sc interface{ Scan(dest ...any) error }) (*User, error) {
 	var (
 		u           User
 		disabled    int
+		mustChange  int
 		createdAt   string
 		lastLoginAt sql.NullString
 	)
-	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &disabled, &createdAt, &lastLoginAt); err != nil {
+	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &disabled, &mustChange, &createdAt, &lastLoginAt); err != nil {
 		return nil, err
 	}
 
 	u.Disabled = disabled != 0
+	u.MustChangePassword = mustChange != 0
 	var err error
 	if u.CreatedAt, err = model.ParseTime(createdAt); err != nil {
 		return nil, fmt.Errorf("解析 created_at 失败: %w", err)

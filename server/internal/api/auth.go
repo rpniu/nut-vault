@@ -14,6 +14,8 @@ type userDTO struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
+	// MustChangePassword 为 true 时客户端应引导用户改密（决策 24）。
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 // tokenResponse 是登录与续期的响应体。
@@ -43,7 +45,12 @@ type changePasswordRequest struct {
 }
 
 func toUserDTO(u *auth.User) userDTO {
-	return userDTO{ID: u.ID, Username: u.Username, Role: u.Role}
+	return userDTO{
+		ID:                 u.ID,
+		Username:           u.Username,
+		Role:               u.Role,
+		MustChangePassword: u.MustChangePassword,
+	}
 }
 
 // handleLogin 校验用户名与密码并签发凭证。
@@ -154,7 +161,12 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, msgUnauthorized)
 		return
 	}
-	writeJSON(w, http.StatusOK, userDTO{ID: id.UserID, Username: id.Username, Role: id.Role})
+	writeJSON(w, http.StatusOK, userDTO{
+		ID:                 id.UserID,
+		Username:           id.Username,
+		Role:               id.Role,
+		MustChangePassword: id.MustChangePassword,
+	})
 }
 
 // handleChangePassword 修改当前用户自己的密码（决策 16，普通用户也可调用）。

@@ -13,12 +13,13 @@ import (
 
 // userDetailDTO 是用户管理的对外对象，比 /api/auth/me 多出状态与时间字段。
 type userDetailDTO struct {
-	ID          int64   `json:"id"`
-	Username    string  `json:"username"`
-	Role        string  `json:"role"`
-	Disabled    bool    `json:"disabled"`
-	CreatedAt   string  `json:"created_at"`
-	LastLoginAt *string `json:"last_login_at"`
+	ID                 int64   `json:"id"`
+	Username           string  `json:"username"`
+	Role               string  `json:"role"`
+	Disabled           bool    `json:"disabled"`
+	MustChangePassword bool    `json:"must_change_password"`
+	CreatedAt          string  `json:"created_at"`
+	LastLoginAt        *string `json:"last_login_at"`
 }
 
 type createUserRequest struct {
@@ -35,11 +36,12 @@ type updateUserRequest struct {
 
 func toUserDetailDTO(u *auth.User) userDetailDTO {
 	dto := userDetailDTO{
-		ID:        u.ID,
-		Username:  u.Username,
-		Role:      u.Role,
-		Disabled:  u.Disabled,
-		CreatedAt: model.FormatTime(u.CreatedAt),
+		ID:                 u.ID,
+		Username:           u.Username,
+		Role:               u.Role,
+		Disabled:           u.Disabled,
+		MustChangePassword: u.MustChangePassword,
+		CreatedAt:          model.FormatTime(u.CreatedAt),
 	}
 	if u.LastLoginAt != nil {
 		formatted := model.FormatTime(*u.LastLoginAt)

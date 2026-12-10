@@ -56,6 +56,9 @@ func randomPassword() (string, error) {
 }
 
 // CreateUser 创建用户。用户名已存在时返回 ErrUsernameTaken。
+//
+// 新建账号一律标记为待改密（决策 24）：初始密码由管理员设定或由服务端随机生成，
+// 都不应由使用者长期沿用。
 func (s *Service) CreateUser(ctx context.Context, username, password, role string) (*User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
@@ -74,7 +77,8 @@ func (s *Service) CreateUser(ctx context.Context, username, password, role strin
 	}
 
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, password_hash, role, disabled, created_at) VALUES (?, ?, ?, 0, ?)`,
+		`INSERT INTO users (username, password_hash, role, disabled, must_change_password, created_at)
+		 VALUES (?, ?, ?, 0, 1, ?)`,
 		username, string(hash), role, model.FormatTime(s.now()))
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -146,13 +150,14 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 	defer tx.Rollback()
 
 	var (
-		role     string
-		disabled int
-		hash     string
+		role       string
+		disabled   int
+		hash       string
+		mustChange int
 	)
 	err = tx.QueryRowContext(ctx,
-		`SELECT role, disabled, password_hash FROM users WHERE id = ?`, id).
-		Scan(&role, &disabled, &hash)
+		`SELECT role, disabled, password_hash, must_change_password FROM users WHERE id = ?`, id).
+		Scan(&role, &disabled, &hash, &mustChange)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}
@@ -179,6 +184,8 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 			return fmt.Errorf("生成密码哈希失败: %w", err)
 		}
 		hash = string(newHash)
+		// 管理员设定的密码不应由使用者长期沿用（决策 24）。
+		mustChange = 1
 	}
 
 	// 仅当更新使一个可用管理员失效时，才需确认仍有其他可用管理员。
@@ -196,8 +203,8 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 	}
 
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE users SET role = ?, disabled = ?, password_hash = ? WHERE id = ?`,
-		role, disabled, hash, id); err != nil {
+		`UPDATE users SET role = ?, disabled = ?, password_hash = ?, must_change_password = ? WHERE id = ?`,
+		role, disabled, hash, mustChange, id); err != nil {
 		return fmt.Errorf("更新用户失败: %w", err)
 	}
 
@@ -261,13 +268,14 @@ func (s *Service) Login(ctx context.Context, username, password string) (*Tokens
 		u         User
 		hash      string
 		disabled  int
+		mustChange int
 		createdAt string
 		lastLogin sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, role, disabled, created_at, last_login_at
+		`SELECT id, username, password_hash, role, disabled, must_change_password, created_at, last_login_at
 		 FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &createdAt, &lastLogin)
+		Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &mustChange, &createdAt, &lastLogin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrInvalidCredentials
 	}
@@ -281,6 +289,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (*Tokens
 	if disabled != 0 {
 		return nil, nil, ErrInvalidCredentials
 	}
+
+	u.MustChangePassword = mustChange != 0
 
 	if u.CreatedAt, err = model.ParseTime(createdAt); err != nil {
 		return nil, nil, fmt.Errorf("解析 created_at 失败: %w", err)
@@ -390,6 +400,9 @@ func (s *Service) RevokeAllRefresh(ctx context.Context, userID int64) error {
 }
 
 // ChangePassword 修改用户自己的密码（决策 16，普通用户也可调用）。
+//
+// 成功后清除待改密标记（决策 24）；标记同时写入 access token 载荷，
+// 故客户端需重新登录才能拿到不受限的 token。
 func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword, newPassword string) error {
 	if newPassword == "" {
 		return fmt.Errorf("%w: 新密码不能为空", ErrInvalidInput)
@@ -414,7 +427,8 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword,
 		return fmt.Errorf("生成密码哈希失败: %w", err)
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE users SET password_hash = ? WHERE id = ?`, string(newHash), userID); err != nil {
+		`UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`,
+		string(newHash), userID); err != nil {
 		return fmt.Errorf("更新密码失败: %w", err)
 	}
 	return nil
