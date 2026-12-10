@@ -1,15 +1,18 @@
 # NutVault 服务端编排：构建镜像、持久化 /data、注入环境变量。
 #
-# .env 注入的三个层次，优先级从高到低（config.Load 的取值顺序：进程 env >
-# 配置文件 > 代码默认值）：
-# 1. environment: 直接注入进程环境变量。本文件用 ${NUTVAULT_JWT_SECRET:?}
-#    从 compose 同目录的 .env 取值——compose 会自动读取该文件做变量替换，
-#    注意它只参与替换，本身不会进容器。
-# 2. env_file: 批量注入进程环境变量（每行 KEY=VALUE 的独立文件）；与
-#    environment 同时存在时，environment 优先。
-# 3. 服务端自读的配置文件：godotenv 读取工作目录（容器内 /app）下的 .env，
-#    可用卷挂载提供（见下方注释）。Dockerfile 已写死的 PORT 与
-#    NUTVAULT_DATA_DIR 环境变量会盖过它，其余变量（如 JWT 密钥）生效。
+# 配置只有 server/.env 一份，直接运行与 Docker 共用：
+# - 直接运行：cd server && ./nutvault，工作目录即 server/，config.Load 按工作目录读 .env。
+# - Docker：env_file 把 server/.env 注入容器进程环境，config.Load 读进程环境变量。
+#
+# environment 的优先级高于 env_file（config.Load 的取值顺序：进程 env > 配置文件 >
+# 代码默认值），所以下面两项会盖过 .env 里的同名值：
+# - NUTVAULT_DATA_DIR：容器内固定为 /data，对应 nutvault-data 卷。.env 里写的是相对
+#   路径 data，只有直接运行时生效。
+# - PORT：容器内外都固定 8080，要改需同步改下面的 ports 映射。
+#
+# .env 文件不存在时 compose 拒绝启动。注意这里不再校验 NUTVAULT_JWT_SECRET 是否为空：
+# 留空时 config.Load 随机生成密钥，容器重启后已签发的 access token 全部失效，客户端
+# 只能靠 refresh token 续期。密钥生成方式见 server/.env.example。
 #
 # 首次启动在日志里打印一次管理员初始密码：
 #   docker compose logs nutvault | grep 初始密码
@@ -21,24 +24,15 @@ services:
     # image: ghcr.io/<owner>/nutvault:<tag>
     container_name: nutvault
     ports:
-      - '${PORT:-8080}:${PORT:-8080}'
+      - '8080:8080'
+    # 缺失即报错，避免忘记创建 .env 就启动、拿到一份随机密钥。
+    env_file:
+      - ./server/.env
     environment:
-      # 必填：缺失或为空时 compose 直接拒绝启动，避免忘配密钥导致
-      # 每次重启随机生成、已签发 access token 全部失效。
-      NUTVAULT_JWT_SECRET: ${NUTVAULT_JWT_SECRET:?请在根目录 .env 里设置 NUTVAULT_JWT_SECRET}
-      # 端口注入容器并同步映射；容器内 NUTVAULT_DATA_DIR 固定为 /data（卷挂载），
-      # .env 里的 NUTVAULT_DATA_DIR 与 NUTVAULT_DB 仅二进制方式部署时生效。
-      PORT: ${PORT:-8080}
-      NUTVAULT_MAX_UPLOAD_MB: ${NUTVAULT_MAX_UPLOAD_MB:-2048}
-      NUTVAULT_TRASH_WARN_MB: ${NUTVAULT_TRASH_WARN_MB:-5120}
-    # 变量较多时可用独立文件替代逐条注入（每行 KEY=VALUE）：
-    # env_file:
-    #   - nutvault.env
+      NUTVAULT_DATA_DIR: /data
+      PORT: 8080
     volumes:
       - nutvault-data:/data
-      # 可选：挂载完整配置文件让服务端自读（格式与根目录 .env.example 一致）。
-      # 注意盖不过 Dockerfile 写死的 PORT 与 NUTVAULT_DATA_DIR：
-      # - ./nutvault.env:/app/.env:ro
     restart: unless-stopped
 
 volumes:

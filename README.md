@@ -143,7 +143,12 @@ data/
 
 ## 环境变量
 
-进程环境变量优先于配置文件，配置文件优先于默认值。服务端启动时读取工作目录下的 `.env`，可用 `NUTVAULT_ENV_FILE` 指定其他路径。示例见仓库根目录的 `.env.example`（服务端与 docker compose 共用）。
+进程环境变量优先于配置文件，配置文件优先于默认值。服务端启动时读取工作目录下的 `.env`，可用 `NUTVAULT_ENV_FILE` 指定其他路径。示例见 `server/.env.example`，直接运行与 Docker 共用同一份 `server/.env`：
+
+- **直接运行**：`cd server && ./nutvault`，工作目录即 `server/`，读到 `server/.env`。
+- **Docker**：根目录的 `docker-compose.yml` 用 `env_file: ./server/.env` 把同一份文件注入容器。容器内 `NUTVAULT_DATA_DIR` 与 `PORT` 由 compose 固定为 `/data` 与 `8080`，盖过 `.env` 里的同名值——`.env` 里这两项只有直接运行时生效。
+
+`.env` 不入库（见 `.gitignore`），首次使用从 `server/.env.example` 复制并填入密钥。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
