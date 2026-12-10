@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { loadTokens } from './api'
+import { loadTokens, mustChangePassword } from './api'
 
 // 管理页挂在 /admin/ 下（决策 72），与接口同源。
 // 七个功能区（决策 70）挂在统一布局下，各自对应一个管理员职责。
@@ -18,6 +18,13 @@ const routes = [
     path: '/login',
     name: 'login',
     component: () => import('./views/Login.vue'),
+    meta: { public: true },
+  },
+  {
+    // 待改密账号只能停留在这一页（决策 24）；服务端同样拦截其余接口。
+    path: '/change-password',
+    name: 'changePassword',
+    component: () => import('./views/ChangePassword.vue'),
     meta: { public: true },
   },
   {
@@ -42,11 +49,16 @@ const router = createRouter({
 })
 
 // 未登录一律回到登录页，登录后跳回原目标。
+// 待改密账号一律送到改密页（决策 24），服务端对业务接口同样返回 403。
 router.beforeEach((to) => {
+  const tokens = loadTokens()
   const isPublic = to.matched.some((record) => record.meta.public)
   if (isPublic) return true
-  if (!loadTokens()?.access_token) {
+  if (!tokens?.access_token) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  if (mustChangePassword()) {
+    return { name: 'changePassword' }
   }
   return true
 })

@@ -145,3 +145,16 @@ export async function logout() {
     clearTokens()
   }
 }
+
+/** 修改自己的密码。成功后服务端清除待改密标记，需重新登录换取不受限的 token。 */
+export async function changePassword(oldPassword, newPassword) {
+  await request('/api/auth/password', {
+    method: 'PATCH',
+    body: { old_password: oldPassword, new_password: newPassword },
+  })
+}
+
+/** 当前账号是否待改密（决策 24）。未登录时为 false。 */
+export function mustChangePassword() {
+  return loadTokens()?.user?.must_change_password === true
+}

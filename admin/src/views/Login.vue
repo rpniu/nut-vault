@@ -11,6 +11,9 @@ const password = ref('')
 const error = ref('')
 const submitting = ref(false)
 
+// 改密成功后回到本页，提示用户用新密码登录。
+const changed = route.query.changed === '1'
+
 async function submit() {
   error.value = ''
   if (!username.value || !password.value) {
@@ -24,6 +27,11 @@ async function submit() {
     if (user.role !== 'admin') {
       // 管理页仅管理员可用，普通用户登录后不留登录态。
       error.value = '该账号不是管理员，无法进入管理页'
+      return
+    }
+    // 待改密账号先改密（决策 24），此时服务端会拦截其余接口。
+    if (user.must_change_password) {
+      router.replace({ name: 'changePassword' })
       return
     }
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/dashboard'
@@ -66,6 +74,7 @@ async function submit() {
         />
       </div>
 
+      <p v-if="changed && !error" class="notice success">密码已修改，请用新密码登录</p>
       <p v-if="error" class="notice error">{{ error }}</p>
 
       <button class="primary" type="submit" :disabled="submitting">

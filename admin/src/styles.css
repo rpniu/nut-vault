@@ -199,6 +199,11 @@ tbody tr:hover {
   color: var(--color-danger);
 }
 
+.notice.success {
+  border-left-color: var(--color-success);
+  color: var(--color-success);
+}
+
 .empty {
   padding: var(--space-6);
   color: var(--color-text-muted);
