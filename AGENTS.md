@@ -6,7 +6,7 @@ NutVault：Go 服务端（内嵌 Vue 3 管理页）+ Flutter 客户端。接口�
 
 - 顺序固定：`cd admin && npm install && npm run build`（产物写入 `server/internal/api/webui`，由 `go:embed` 打进二进制）→ `cd server && go build ./cmd/nutvault`。只改前端不重建，二进制里仍是旧页面。
 - 验证构建输出到工作区外：`go build -o /tmp/nutvault.exe ./cmd/nutvault`；`go build ./...` 会在仓库留下可执行文件。
-- `cd server && go test ./...`（283 项）；`cd client && flutter test`（53 项）；`cd client && flutter analyze` 必须零告警；改接口后跑 `python scripts/check_api_contract.py`。
+- `cd server && go test ./...`（383 项）；`cd client && flutter test`（64 项）；`cd client && flutter analyze` 必须零告警；改接口后跑 `python scripts/check_api_contract.py`。
 - 测试不写工作区、不发真实网络请求：服务端用内存库，客户端用 `client/test/support/mock_api.dart`。临时连本地服务端的 live 测试跑完即删。
 - 测试红了先判断是代码错还是期望过时，不应直接改期望值让测试变绿。
 - Go 命令带 `GOPROXY=https://goproxy.cn,direct`（默认代理返回 502）；npm 用 `registry.npmmirror.com`。新增依赖用 `go get`，不应执行 `go mod tidy`（会删掉已声明但尚未被引用的依赖）。
