@@ -125,6 +125,14 @@ func (s *Server) handleConsistencyResolve(w http.ResponseWriter, r *http.Request
 	if diff.Type == diffPathMismatch {
 		target = diff.DBPath + " → " + diff.DiskPath
 	}
+
+	// 处理前复核差异是否仍然成立：差异 ID 每次扫描重新编号，扫描之后磁盘或库可能已变化
+	// （他人上传、删除或还原），按旧 ID 提交的操作可能作用到另一个对象上。
+	if err := s.verifyDiff(r.Context(), diff); err != nil {
+		writeAPIError(w, err)
+		return
+	}
+
 	if err := s.applyResolution(r.Context(), diff, req.Action, id.Username); err != nil {
 		s.auditError(r.Context(), id, store.ActionConsistencyResolve, target, req.Action+": "+err.Error())
 		writeAPIError(w, err)
@@ -386,6 +394,60 @@ func (s *Server) walkDisk() (map[string]diskEntry, error) {
 		return nil, err
 	}
 	return result, nil
+}
+
+// verifyDiff 复核差异在扫描之后是否仍然成立。
+//
+// 差异 ID 每次扫描从 1 重新编号，扫描之后磁盘或库可能已经变化：例如管理员列出差异后
+// 有人上传了同名文件，此时按旧 ID 提交 delete_file 会删掉刚登记的新文件。按差异类型
+// 重新核对前提，不成立时返回 409，要求重新扫描。
+func (s *Server) verifyDiff(ctx context.Context, diff consistencyDiff) error {
+	switch diff.Type {
+	case diffDiskOnly:
+		exists, err := s.store.PathExists(ctx, diff.Path)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return conflict("该路径已有资源记录，请重新扫描后再处理")
+		}
+		return s.requireOnDisk(diff.Path)
+
+	case diffDBOnly:
+		if _, err := s.store.GetByID(ctx, diff.ResourceID); err != nil {
+			return mapStoreError(err)
+		}
+		if _, err := os.Lstat(s.absPath(diff.Path)); err == nil {
+			return conflict("磁盘上已出现该路径，请重新扫描后再处理")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			log.Printf("复核磁盘路径失败: %v", err)
+			return internalError("读取磁盘状态失败")
+		}
+		return nil
+
+	case diffPathMismatch:
+		res, err := s.store.GetByID(ctx, diff.ResourceID)
+		if err != nil {
+			return mapStoreError(err)
+		}
+		if res.Path != diff.DBPath {
+			return conflict("资源路径已变化，请重新扫描后再处理")
+		}
+		return s.requireOnDisk(diff.DiskPath)
+	}
+	return nil
+}
+
+// requireOnDisk 确认路径仍在磁盘上，不存在时按差异已变化处理。
+func (s *Server) requireOnDisk(relPath string) error {
+	if _, err := os.Lstat(s.absPath(relPath)); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return conflict("磁盘上已无此路径，请重新扫描后再处理")
+		}
+		log.Printf("复核磁盘路径失败: %v", err)
+		return internalError("读取磁盘状态失败")
+	}
+	return nil
 }
 
 // applyResolution 按所选方式处理一条差异。
