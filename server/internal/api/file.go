@@ -55,6 +55,7 @@ func (s *Server) handleResourceFile(w http.ResponseWriter, r *http.Request) {
 	// 强 ETag 由资源 ID 与大小组成，内容不变则 ETag 不变。
 	w.Header().Set("ETag", fmt.Sprintf(`"%s-%d"`, res.ID, info.Size()))
 	w.Header().Set("Cache-Control", immutableCache)
+	setUserContentSecurityHeaders(w)
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", contentDisposition(res.Name))
 	}

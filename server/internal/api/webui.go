@@ -27,6 +27,8 @@ func (s *Server) adminHandler() http.Handler {
 	fileServer := http.FileServer(http.FS(sub))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setAdminSecurityHeaders(w)
+
 		path := strings.TrimPrefix(r.URL.Path, "/admin")
 		if path == "" || path == "/" {
 			serveAdminIndex(w, sub)

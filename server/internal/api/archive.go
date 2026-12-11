@@ -163,6 +163,8 @@ func (s *Server) handleArchiveEntry(w http.ResponseWriter, r *http.Request) {
 // 压缩包条目只能顺序读取，因此不使用 http.ServeContent（它会先定位到末尾再回到
 // 开头，导致解压两遍）。这里按需丢弃前置数据，只顺序读一遍。
 func serveEntryContent(w http.ResponseWriter, r *http.Request, etag, contentType string, size int64, open func() (io.ReadCloser, error)) {
+	setUserContentSecurityHeaders(w)
+
 	if matchesETag(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return

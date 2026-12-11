@@ -81,6 +81,7 @@ func (s *Server) handleResourceThumb(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", immutableCache)
+	setUserContentSecurityHeaders(w)
 	// 缩略图内容由资源与宽度决定，资源更新后 ETag 随之变化。
 	w.Header().Set("ETag", fmt.Sprintf(`"%s-%d-%d"`, res.ID, width, info.Size()))
 

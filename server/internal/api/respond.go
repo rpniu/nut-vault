@@ -13,6 +13,33 @@ import (
 // maxJSONBody 是 JSON 请求体的体积上限。
 const maxJSONBody = 1 << 20
 
+// 内容安全策略取值。
+const (
+	// cspUserContent 用于用户上传的内容：禁止脚本执行与外部加载，浏览器即使直接打开
+	// HTML 或 SVG 也不会在同源下执行脚本。配合 nosniff 阻止按内容猜测类型。
+	cspUserContent = "default-src 'none'; sandbox"
+	// cspAdmin 用于内嵌管理页：只允许同源资源。style-src 放开 unsafe-inline，
+	// 因为 Vue 的 :style 绑定会写入行内 style 属性。
+	cspAdmin = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+		"script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+
+// setUserContentSecurityHeaders 给用户上传内容的响应加安全头。
+func setUserContentSecurityHeaders(w http.ResponseWriter) {
+	header := w.Header()
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Content-Security-Policy", cspUserContent)
+}
+
+// setAdminSecurityHeaders 给管理页响应加安全头。
+func setAdminSecurityHeaders(w http.ResponseWriter) {
+	header := w.Header()
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("X-Frame-Options", "DENY")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Content-Security-Policy", cspAdmin)
+}
+
 // writeJSON 输出 JSON 响应，Content-Type 与契约一致。
 func writeJSON(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
