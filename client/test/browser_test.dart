@@ -9,8 +9,13 @@ import 'package:nutvault/services/providers.dart';
 
 import 'support/mock_api.dart';
 
-/// 构造按路径返回固定目录内容的 mock 客户端。
-ApiService buildBrowserApi(Prefs prefs, List<String> requestedSorts) {
+/// 构造按路径返回目录内容的 mock 客户端。
+ApiService buildBrowserApi(
+  Prefs prefs,
+  List<String> requestedSorts, {
+  List<int>? rootRequestLimits,
+  String Function()? rootFileName,
+}) {
   final ApiService api = ApiService(prefs);
   api.useHttpClientAdapter(
     MockAdapter((options) async {
@@ -22,6 +27,8 @@ ApiService buildBrowserApi(Prefs prefs, List<String> requestedSorts) {
       requestedSorts.add(options.queryParameters['sort'] as String? ?? '');
 
       if (path == '/') {
+        rootRequestLimits?.add(options.queryParameters['limit'] as int);
+        final String fileName = rootFileName?.call() ?? 'a.txt';
         return jsonBody(<String, Object?>{
           'items': <Object>[
             <String, Object?>{
@@ -29,7 +36,7 @@ ApiService buildBrowserApi(Prefs prefs, List<String> requestedSorts) {
               'parent_path': '/', 'item_count': 1,
             },
             <String, Object?>{
-              'id': 'f1', 'type': 'file', 'name': 'a.txt', 'path': '/a.txt',
+              'id': 'f1', 'type': 'file', 'name': fileName, 'path': '/$fileName',
               'parent_path': '/', 'kind': 'text', 'size': 12,
             },
           ],
@@ -156,5 +163,34 @@ void main() {
     }
 
     expect(find.text('a.txt'), findsOneWidget);
+  });
+
+  testWidgets('顶栏刷新按钮重新加载当前目录与目录树', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final List<int> rootRequestLimits = <int>[];
+    String fileName = 'a.txt';
+    final ApiService api = buildBrowserApi(
+      prefs,
+      <String>[],
+      rootRequestLimits: rootRequestLimits,
+      rootFileName: () => fileName,
+    );
+
+    await pumpBrowser(tester, api, prefs);
+    expect(find.text('a.txt'), findsOneWidget);
+
+    fileName = 'b.txt';
+    rootRequestLimits.clear();
+    await tester.tap(find.byTooltip('刷新'));
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('b.txt'), findsOneWidget);
+    expect(find.text('a.txt'), findsNothing);
+    // 50 来自当前目录列表，200 来自目录树；两者都应恰好重新请求一次。
+    expect(rootRequestLimits.where((int limit) => limit == 50), hasLength(1));
+    expect(rootRequestLimits.where((int limit) => limit == 200), hasLength(1));
   });
 }

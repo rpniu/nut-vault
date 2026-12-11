@@ -73,6 +73,12 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     ref.read(currentPathProvider.notifier).pop();
   }
 
+  /// 顶栏按钮与下拉手势共用同一入口，确保目录内容和目录树同步更新。
+  Future<void> _refresh() async {
+    ref.invalidate(directoryChildrenProvider);
+    await ref.read(resourceListProvider.notifier).refresh();
+  }
+
   /// 选择一批文件加入上传队列，目标为当前所在目录。
   Future<void> _pickAndUpload() async {
     final List<PlatformFile> picked = await FilePicker.pickFiles(dialogTitle: '选择要上传的文件');
@@ -150,6 +156,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         actions: <Widget>[
           if (!wide && path != '/')
             IconButton(icon: const Icon(Icons.arrow_upward), tooltip: '上一级', onPressed: _goUp),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: '刷新',
+            onPressed: _refresh,
+          ),
           IconButton(
             icon: const Icon(Icons.upload_file),
             tooltip: '上传',
@@ -250,7 +261,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => ref.read(resourceListProvider.notifier).refresh(),
+            onRefresh: _refresh,
             child: async.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (Object error, StackTrace _) => _errorView(error),
