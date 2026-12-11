@@ -117,7 +117,8 @@ func run() error {
 		if cfg.EnvFile != "" {
 			log.Printf("已加载配置文件 %s", cfg.EnvFile)
 		}
-		log.Printf("数据目录 %s，元数据库 %s", cfg.DataDir, cfg.DBPath)
+		log.Printf("数据根 %s：资源 %s，运行时 %s，元数据库 %s",
+			cfg.DataDir, cfg.LibraryRoot(), cfg.RuntimeRoot(), cfg.DBPath)
 		if cfg.JWTSecretGenerated {
 			log.Printf("未配置 NUTVAULT_JWT_SECRET，已生成随机密钥；进程重启后此前签发的 access token 全部失效")
 		}

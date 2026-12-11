@@ -27,12 +27,21 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DataDir != DefaultDataDir {
 		t.Errorf("DataDir = %q, 期望 %q", cfg.DataDir, DefaultDataDir)
 	}
-	wantDB := filepath.Join(DefaultDataDir, DefaultDBName)
+	wantLibrary := filepath.Join(DefaultDataDir, LibraryDirName)
+	if cfg.LibraryDir != wantLibrary {
+		t.Errorf("LibraryDir = %q, 期望 %q", cfg.LibraryDir, wantLibrary)
+	}
+	wantRuntime := filepath.Join(DefaultDataDir, RuntimeDirName)
+	if cfg.RuntimeDir != wantRuntime {
+		t.Errorf("RuntimeDir = %q, 期望 %q", cfg.RuntimeDir, wantRuntime)
+	}
+	wantDBDir := filepath.Join(DefaultDataDir, DBDirName)
+	if cfg.DBDir != wantDBDir {
+		t.Errorf("DBDir = %q, 期望 %q", cfg.DBDir, wantDBDir)
+	}
+	wantDB := filepath.Join(wantDBDir, DefaultDBName)
 	if cfg.DBPath != wantDB {
 		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, wantDB)
-	}
-	if cfg.DBDir != DefaultDataDir {
-		t.Errorf("DBDir = %q, 期望 %q", cfg.DBDir, DefaultDataDir)
 	}
 	if cfg.MaxUploadBytes != 2<<30 {
 		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(2<<30))
@@ -90,9 +99,57 @@ func TestLoadDBFollowsDataDir(t *testing.T) {
 		t.Fatalf("load 返回错误: %v", err)
 	}
 
-	want := filepath.Join("/srv/nutvault", DefaultDBName)
+	// 未单独配置时，数据库落在数据根下的 meta 子目录。
+	want := filepath.Join("/srv/nutvault", DBDirName, DefaultDBName)
 	if cfg.DBPath != want {
 		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, want)
+	}
+}
+
+// TestLoadDirOverrides 三个子目录都可单独配置到别处。
+func TestLoadDirOverrides(t *testing.T) {
+	cfg, err := load(envFrom(map[string]string{
+		"NUTVAULT_DATA_DIR":    "/srv/nutvault",
+		"NUTVAULT_LIBRARY_DIR": "/mnt/library",
+		"NUTVAULT_RUNTIME_DIR": "/mnt/runtime",
+		"NUTVAULT_DB_DIR":      "/mnt/meta",
+	}))
+	if err != nil {
+		t.Fatalf("load 返回错误: %v", err)
+	}
+
+	if cfg.LibraryDir != "/mnt/library" {
+		t.Errorf("LibraryDir = %q, 期望 /mnt/library", cfg.LibraryDir)
+	}
+	if cfg.RuntimeDir != "/mnt/runtime" {
+		t.Errorf("RuntimeDir = %q, 期望 /mnt/runtime", cfg.RuntimeDir)
+	}
+	if cfg.DBDir != "/mnt/meta" {
+		t.Errorf("DBDir = %q, 期望 /mnt/meta", cfg.DBDir)
+	}
+	want := filepath.Join("/mnt/meta", DefaultDBName)
+	if cfg.DBPath != want {
+		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, want)
+	}
+}
+
+// TestRootsFallbackToDataDir 手工构造的 Config 未填子目录时回退到数据根，保持旧布局语义。
+func TestRootsFallbackToDataDir(t *testing.T) {
+	cfg := &Config{DataDir: "/srv/nutvault"}
+	if cfg.LibraryRoot() != "/srv/nutvault" {
+		t.Errorf("LibraryRoot = %q, 期望 /srv/nutvault", cfg.LibraryRoot())
+	}
+	if cfg.RuntimeRoot() != "/srv/nutvault" {
+		t.Errorf("RuntimeRoot = %q, 期望 /srv/nutvault", cfg.RuntimeRoot())
+	}
+
+	cfg.LibraryDir = "/mnt/library"
+	cfg.RuntimeDir = "/mnt/runtime"
+	if cfg.LibraryRoot() != "/mnt/library" {
+		t.Errorf("LibraryRoot = %q, 期望 /mnt/library", cfg.LibraryRoot())
+	}
+	if cfg.RuntimeRoot() != "/mnt/runtime" {
+		t.Errorf("RuntimeRoot = %q, 期望 /mnt/runtime", cfg.RuntimeRoot())
 	}
 }
 

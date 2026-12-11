@@ -42,7 +42,7 @@ func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) 
 		cfg:       cfg,
 		store:     st,
 		auth:      au,
-		thumbs:    thumb.New(filepath.Join(cfg.DataDir, config.ThumbsDirName)),
+		thumbs:    thumb.New(filepath.Join(cfg.RuntimeRoot(), config.ThumbsDirName)),
 		version:   version,
 		mux:       http.NewServeMux(),
 		now:       model.Now,

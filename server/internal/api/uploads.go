@@ -456,7 +456,7 @@ func (s *Server) completeAsPending(w http.ResponseWriter, ctx context.Context, s
 		return
 	}
 
-	absPending := filepath.Join(s.cfg.DataDir, config.PendingDirName, pendingID)
+	absPending := s.absRuntimePath(filepath.Join(config.PendingDirName, pendingID))
 	if err := os.MkdirAll(filepath.Dir(absPending), 0o750); err != nil {
 		os.Remove(mergedPath)
 		log.Printf("创建暂存目录失败: %v", err)
@@ -870,7 +870,7 @@ func (s *Server) checkDiskSpace(relPath string, need int64) error {
 
 // uploadDir 返回会话的分片目录。
 func (s *Server) uploadDir(uploadID string) string {
-	return filepath.Join(s.cfg.DataDir, config.UploadsDirName, uploadID)
+	return filepath.Join(s.cfg.RuntimeRoot(), config.UploadsDirName, uploadID)
 }
 
 // chunkPath 返回指定分片的文件路径。

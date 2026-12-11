@@ -95,7 +95,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	trashAbs := s.absPath(cur.TrashPath)
+	trashAbs := s.absRuntimePath(cur.TrashPath)
 	targetAbs := s.absPath(cur.Path)
 	if err := os.MkdirAll(filepath.Dir(targetAbs), 0o750); err != nil {
 		log.Printf("创建还原目录失败: %v", err)
@@ -210,7 +210,7 @@ func (s *Server) purgeTrashItem(ctx context.Context, cur *model.Resource) error 
 	}
 
 	if cur.TrashPath != "" {
-		if err := os.RemoveAll(s.absPath(cur.TrashPath)); err != nil {
+		if err := os.RemoveAll(s.absRuntimePath(cur.TrashPath)); err != nil {
 			log.Printf("删除回收站文件失败: %v", err)
 			return internalError("删除回收站文件失败")
 		}

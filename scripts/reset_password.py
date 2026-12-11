@@ -36,14 +36,20 @@ BCRYPT_ROUNDS = 10
 
 
 def resolve_db_path(args: argparse.Namespace) -> str:
-    """按 config.Load 的优先级解析数据库路径：NUTVAULT_DB > 数据目录/nutvault.db。"""
+    """解析数据库路径：--db > NUTVAULT_DB > NUTVAULT_DB_DIR/nutvault.db > <数据根>/meta/nutvault.db。
+
+    只读进程环境变量，不解析 .env：数据库目录写在配置文件里时用 --db 显式指定。
+    """
     if args.db:
         return args.db
     env_db = os.environ.get("NUTVAULT_DB")
     if env_db:
         return env_db
+    db_dir = os.environ.get("NUTVAULT_DB_DIR")
+    if db_dir:
+        return os.path.join(db_dir, "nutvault.db")
     data_dir = os.environ.get("NUTVAULT_DATA_DIR") or "data"
-    return os.path.join(data_dir, "nutvault.db")
+    return os.path.join(data_dir, "meta", "nutvault.db")
 
 
 def list_users(db_path: str) -> int:
@@ -76,7 +82,8 @@ def reset_local(args: argparse.Namespace) -> int:
 
     db_path = resolve_db_path(args)
     if not os.path.exists(db_path):
-        print(f"数据库不存在：{db_path}（可用 --db 或 NUTVAULT_DB 指定，NUTVAULT_DATA_DIR 指定数据目录）")
+        print(f"数据库不存在：{db_path}（可用 --db 或 NUTVAULT_DB 指定，"
+              "NUTVAULT_DB_DIR 指定数据库目录，NUTVAULT_DATA_DIR 指定数据根）")
         return 1
 
     new_password = args.password or getpass.getpass(f"为 {args.username} 输入新密码：")
@@ -199,7 +206,7 @@ def main() -> int:
     parser.add_argument("--password", help="新密码；缺省时交互输入，避免进 shell 历史")
     parser.add_argument("--old-password", help="在线模式用的当前密码；缺省时交互输入")
     parser.add_argument("--list", action="store_true", help="只列出用户，不修改")
-    parser.add_argument("--db", help="SQLite 路径；默认按 NUTVAULT_DB > NUTVAULT_DATA_DIR/nutvault.db > ./data")
+    parser.add_argument("--db", help="SQLite 路径；默认按 NUTVAULT_DB > NUTVAULT_DB_DIR/nutvault.db > <NUTVAULT_DATA_DIR>/meta/nutvault.db")
     parser.add_argument("--api", action="store_true", help="走服务端接口在线修改，而不是直写数据库")
     parser.add_argument("--base-url", default="http://localhost:8080", help="在线模式的服务端地址")
     parser.add_argument("--reset-user", metavar="NAME", help="在线模式下管理员重置指定用户")

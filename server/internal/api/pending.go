@@ -191,5 +191,5 @@ func pendingTarget(item *store.PendingItem) string {
 
 // pendingPath 返回暂存文件在磁盘上的路径。
 func (s *Server) pendingPath(storageName string) string {
-	return filepath.Join(s.cfg.DataDir, config.PendingDirName, storageName)
+	return filepath.Join(s.cfg.RuntimeRoot(), config.PendingDirName, storageName)
 }

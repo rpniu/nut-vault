@@ -344,9 +344,9 @@ func (s *Server) pairMismatches(dbOnly []*model.Resource, diskOnly *[]diskEntry)
 	return diffs
 }
 
-// walkDisk 遍历数据目录，收集除固定子目录与数据库文件之外的条目。
+// walkDisk 遍历资源树根目录，收集除固定子目录与数据库文件之外的条目。
 func (s *Server) walkDisk() (map[string]diskEntry, error) {
-	root := s.cfg.DataDir
+	root := s.cfg.LibraryRoot()
 	reserved := map[string]struct{}{
 		config.ThumbsDirName:  {},
 		config.PendingDirName: {},

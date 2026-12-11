@@ -12,7 +12,7 @@ import (
 
 // UploadSession 是一次分片上传的会话元数据（决策 44、73）。
 //
-// 分片文件由接口层存放在数据目录的 .uploads/<UploadID>/ 下，本结构只记录
+// 分片文件由接口层存放在运行时目录的 .uploads/<UploadID>/ 下，本结构只记录
 // 会话参数与有效期。
 type UploadSession struct {
 	UploadID    string

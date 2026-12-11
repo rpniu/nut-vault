@@ -1,16 +1,20 @@
-# NutVault 服务端编排：构建镜像、持久化 /data 与 /meta、注入环境变量。
+# NutVault 服务端编排：构建镜像、持久化 /data、注入环境变量。
 #
 # 配置只有 server/.env 一份，直接运行与 Docker 共用：
 # - 直接运行：cd server && ./nutvault，工作目录即 server/，config.Load 按工作目录读 .env。
 # - Docker：env_file 把 server/.env 注入容器进程环境，config.Load 读进程环境变量。
 #
 # environment 的优先级高于 env_file（config.Load 的取值顺序：进程 env > 配置文件 >
-# 代码默认值），所以下面三项会盖过 .env 里的同名值：
-# - NUTVAULT_DATA_DIR：容器内固定为 /data，对应 nutvault-data 卷。.env 里写的是相对
-#   路径 data，只有直接运行时生效。
-# - NUTVAULT_DB_DIR：容器内固定为 /meta，对应 nutvault-meta 卷。数据库与资源分卷，
-#   便于分开备份（元数据小而频繁，资源大而少变）。
+# 代码默认值），所以下面五项会盖过 .env 里的同名值：
+# - NUTVAULT_DATA_DIR：容器内固定为 /data，对应 nutvault-data 卷。
+# - NUTVAULT_LIBRARY_DIR / NUTVAULT_RUNTIME_DIR / NUTVAULT_DB_DIR：固定为 /data 下的
+#   library、runtime、meta 三个子目录（即代码默认值）。写出来是为了盖过 .env 里可能
+#   残留的旧值——例如指向别处的 NUTVAULT_DB_DIR，它在容器里会解析成 /app 下的相对路径。
 # - PORT：容器内外都固定 8080，要改需同步改下面的 ports 映射。
+#
+# 资源树与运行时目录必须同卷（回收站平移、审核通过与上传落盘依赖 os.Rename 的原子性），
+# 都在 /data 里；元数据库默认在 /data/meta，要单独成卷时改 NUTVAULT_DB_DIR 并启用下方
+# 注释掉的挂载。
 #
 # .env 文件不存在时 compose 拒绝启动。注意这里不再校验 NUTVAULT_JWT_SECRET 是否为空：
 # 留空时 config.Load 随机生成密钥，容器重启后已签发的 access token 全部失效，客户端
@@ -19,14 +23,15 @@
 # 首次启动在日志里打印一次管理员初始密码：
 #   docker compose logs nutvault | grep 初始密码
 #
-# 从旧布局（数据库在 /data 里）迁移到 meta 卷：
+# 从旧布局迁移（先停服；脚本只移动文件、不改 .env）：
 #   docker compose stop
-#   docker compose create          # 创建新卷但不启动
-#   docker volume ls               # 确认实际卷名（带项目前缀）
-#   docker run --rm -v <数据卷>:/from -v <元数据卷>:/to alpine \
-#     sh -c 'cp -a /from/nutvault.db* /to/'
+#   docker run --rm -v <数据卷>:/data -v "$PWD/scripts:/scripts:ro" python:3-alpine \
+#     python /scripts/migrate_layout.py --data-dir /data
 #   docker compose up -d
-# 漏掉复制这一步时，服务端会在 /meta 建一个空库，看起来像用户与标签全丢。
+# 旧布局有两种：资源树、四个点目录与数据库都混在 /data 根；数据库在独立的 /meta 卷
+# （本文件早期版本的双卷编排）。后一种给脚本加 --from-db-dir /old-meta，并把旧卷挂进
+# 同一个容器（-v <元数据卷>:/old-meta）。漏掉迁移时服务端会在 /data/library 与
+# /data/meta 下新建空目录与空库，看起来像资源与用户全部丢失。
 
 services:
   nutvault:
@@ -43,13 +48,16 @@ services:
       - ./server/.env
     environment:
       NUTVAULT_DATA_DIR: /data
-      NUTVAULT_DB_DIR: /meta
+      NUTVAULT_LIBRARY_DIR: /data/library
+      NUTVAULT_RUNTIME_DIR: /data/runtime
+      NUTVAULT_DB_DIR: /data/meta
       PORT: 8080
     volumes:
       - nutvault-data:/data
-      - nutvault-meta:/meta
+      # 元数据库单独成卷时启用，并把上面的 NUTVAULT_DB_DIR 改成 /meta：
+      # - nutvault-meta:/meta
     restart: unless-stopped
 
 volumes:
   nutvault-data:
-  nutvault-meta:
+  # nutvault-meta:

@@ -112,7 +112,7 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_at ON audit_logs(at)`,
 
-	// 分片上传会话（决策 44、73）。分片文件存放在数据目录的 .uploads/<upload_id>/ 下，
+	// 分片上传会话（决策 44、73）。分片文件存放在运行时目录的 .uploads/<upload_id>/ 下，
 	// 本表只保存会话元数据。
 	`CREATE TABLE IF NOT EXISTS upload_sessions (
 		upload_id    TEXT PRIMARY KEY,

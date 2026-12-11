@@ -495,7 +495,7 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 		return err
 	}
 
-	trashAbs := filepath.Join(s.cfg.DataDir, config.TrashDirName, cur.ID)
+	trashAbs := s.absRuntimePath(filepath.Join(config.TrashDirName, cur.ID))
 	if err := os.MkdirAll(filepath.Dir(trashAbs), 0o750); err != nil {
 		log.Printf("创建回收站目录失败: %v", err)
 		return internalError("创建回收站目录失败")
@@ -513,7 +513,7 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 	// 回收站路径以正斜杠记录，还原时据此定位物理文件。
 	trashPath := config.TrashDirName + "/" + cur.ID
 	if _, err := s.store.SoftDeleteTree(ctx, cur.ID, username, trashPath, model.Now()); err != nil {
-		s.rollbackMove(cur.Path, filepath.ToSlash(filepath.Join(config.TrashDirName, cur.ID)))
+		s.rollbackRuntimeMove(cur.Path, trashPath)
 		return mapStoreError(err)
 	}
 
@@ -529,9 +529,21 @@ func (s *Server) rollbackMove(oldPath, newPath string) {
 	}
 }
 
-// absPath 返回资源相对路径对应的磁盘绝对路径。
+// rollbackRuntimeMove 把已移入运行时目录的文件移回资源树，失败时仅记录日志。
+func (s *Server) rollbackRuntimeMove(libraryPath, runtimePath string) {
+	if err := os.Rename(s.absRuntimePath(runtimePath), s.absPath(libraryPath)); err != nil {
+		log.Printf("回滚文件移动失败 %s → %s: %v", runtimePath, libraryPath, err)
+	}
+}
+
+// absPath 返回资源相对路径对应的磁盘绝对路径，基准是资源树根目录。
 func (s *Server) absPath(rel string) string {
-	return filepath.Join(s.cfg.DataDir, filepath.FromSlash(rel))
+	return filepath.Join(s.cfg.LibraryRoot(), filepath.FromSlash(rel))
+}
+
+// absRuntimePath 返回运行时目录内相对路径的磁盘绝对路径（回收站、待审核、上传会话）。
+func (s *Server) absRuntimePath(rel string) string {
+	return filepath.Join(s.cfg.RuntimeRoot(), filepath.FromSlash(rel))
 }
 
 // mapStoreError 把存储层错误映射为接口错误。
