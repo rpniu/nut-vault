@@ -270,7 +270,7 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
     }
 
     final String kind = _kindOfEntry(entry.name);
-    final String url = ref.read(apiServiceProvider).archiveEntryUrl(widget.resource.id, entry.name, password: _password);
+    final String url = ref.read(apiServiceProvider).archiveEntryUrl(widget.resource.id, entry.name);
     final String? token = ref.read(prefsProvider).accessToken;
 
     if (kind == 'image') {
@@ -279,7 +279,10 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
         child: Center(
           child: Image.network(
             url,
-            headers: <String, String>{if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token'},
+            headers: <String, String>{
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+              ...ApiService.archivePasswordHeader(_password),
+            },
             fit: BoxFit.contain,
             errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
                 const Center(child: Text('图片无法显示')),

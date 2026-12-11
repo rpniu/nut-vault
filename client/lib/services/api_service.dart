@@ -153,25 +153,28 @@ class ApiService {
     return utf8.decode(bytes, allowMalformed: true);
   }
 
+  /// 压缩包密码请求头；密码为空时返回空映射。
+  ///
+  /// 密码走请求头而不是查询串：查询串会进服务端访问日志与浏览器历史。
+  static Map<String, String> archivePasswordHeader(String? password) {
+    if (password == null || password.isEmpty) return const <String, String>{};
+    return <String, String>{'X-Archive-Password': password};
+  }
+
   /// 列出压缩包目录树；加密包未给密码时服务端返回 400「需要密码」（决策 19、22）。
   Future<ArchiveInfo> listArchive(String id, {String? password}) async {
     final dynamic data = await get(
       '/api/resources/$id/archive',
-      query: <String, dynamic>{
-        if (password != null && password.isNotEmpty) 'password': password,
-      },
+      headers: archivePasswordHeader(password),
     );
     return ArchiveInfo.fromJson(data as Map<String, dynamic>);
   }
 
   /// 压缩包内条目的内容 URL，供图片直接加载。
-  String archiveEntryUrl(String id, String entryPath, {String? password}) {
-    final String query = Uri(
-      queryParameters: <String, String>{
-        'path': entryPath,
-        if (password != null && password.isNotEmpty) 'password': password,
-      },
-    ).query;
+  ///
+  /// 密码不拼进 URL，由调用方用 [archivePasswordHeader] 加到请求头。
+  String archiveEntryUrl(String id, String entryPath) {
+    final String query = Uri(queryParameters: <String, String>{'path': entryPath}).query;
     return '$baseUrl/api/resources/$id/archive/entry?$query';
   }
 
@@ -180,11 +183,11 @@ class ApiService {
     try {
       final Response<List<int>> response = await _dio.get<List<int>>(
         '/api/resources/$id/archive/entry',
-        queryParameters: <String, dynamic>{
-          'path': entryPath,
-          if (password != null && password.isNotEmpty) 'password': password,
-        },
-        options: Options(responseType: ResponseType.bytes),
+        queryParameters: <String, dynamic>{'path': entryPath},
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: archivePasswordHeader(password),
+        ),
       );
       return utf8.decode(response.data ?? const <int>[], allowMalformed: true);
     } on DioException catch (err) {
@@ -231,9 +234,13 @@ class ApiService {
   }
 
   /// GET 请求，返回解析后的 JSON。
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+  Future<dynamic> get(String path, {Map<String, dynamic>? query, Map<String, String>? headers}) async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>(path, queryParameters: query);
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        path,
+        queryParameters: query,
+        options: headers == null ? null : Options(headers: headers),
+      );
       return response.data;
     } on DioException catch (err) {
       throw toApiException(err);
