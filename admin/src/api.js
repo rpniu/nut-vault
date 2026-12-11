@@ -2,6 +2,13 @@
 //
 // access token 过期时用 refresh token 自动续期并重试一次；续期失败则清除登录态，
 // 由路由守卫把用户送回登录页（决策 15、70）。
+//
+// 令牌以明文存 localStorage（TOKEN_KEY），这是既有设计，风险边界如下：
+// - 任何能在本页执行脚本的代码都能读到令牌，所以管理页不引入第三方组件库与外链脚本，
+//   模板只用文本插值，不使用 v-html / innerHTML / eval；新增渲染方式时必须保持这一约束。
+// - 令牌泄漏后服务端仍能止损：refresh token 可随退出登录或禁用用户失效（决策 15），
+//   access token 默认 900 秒后自然过期（docs/API.md 的 expires_in）。
+// - 改用 HttpOnly Cookie 需要服务端配合并处理 CSRF，管理页单侧改不了，不在此处半途而废。
 
 const TOKEN_KEY = 'nutvault.tokens'
 

@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { login } from '../api'
+import { login, logout } from '../api'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,7 +25,9 @@ async function submit() {
   try {
     const user = await login(username.value.trim(), password.value)
     if (user.role !== 'admin') {
-      // 管理页仅管理员可用，普通用户登录后不留登录态。
+      // 管理页仅管理员可用：登录接口已经签发了令牌，这里退出以撤销服务端 refresh token，
+      // 本地也不留登录态。
+      await logout()
       error.value = '该账号不是管理员，无法进入管理页'
       return
     }

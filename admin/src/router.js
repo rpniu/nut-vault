@@ -60,6 +60,11 @@ router.beforeEach((to) => {
   if (mustChangePassword()) {
     return { name: 'changePassword' }
   }
+  // 管理页只对管理员开放。本地令牌里的角色不匹配时回到登录页，避免普通用户看到空壳页面；
+  // 服务端 adminOnly 同样返回 403，权限判定以服务端为准。
+  if (tokens.user?.role !== 'admin') {
+    return { name: 'login' }
+  }
   return true
 })
 
