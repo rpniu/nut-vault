@@ -59,6 +59,11 @@ func newSevenZipArchive(rc *sevenzip.ReadCloser, encrypted bool) (Archive, error
 		})
 	}
 
+	if err := checkLimits(a.entries); err != nil {
+		rc.Close()
+		return nil, err
+	}
+
 	// 仅加密数据而未加密头部的包在无密码时也能列出条目，需实际试读才能识别。
 	if !encrypted {
 		a.detectDataEncryption()

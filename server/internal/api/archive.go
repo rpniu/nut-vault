@@ -17,6 +17,23 @@ import (
 	"nutvault/internal/store"
 )
 
+// archiveEntrySem 限制同时解压的条目数。
+//
+// 解压是 CPU 密集操作，并发读取同一个大条目会把 CPU 打满；排队优于直接拒绝，
+// 因此取信号量时不带超时。
+var archiveEntrySem = make(chan struct{}, 4)
+
+// archivePassword 读取压缩包密码：优先请求头，其次查询参数。
+//
+// 密码走查询串会进访问日志与浏览器历史，请求头避免这一点；查询参数保留是为了不破坏
+// 既有客户端与已分享的链接。
+func archivePassword(r *http.Request) string {
+	if p := r.Header.Get("X-Archive-Password"); p != "" {
+		return p
+	}
+	return r.URL.Query().Get("password")
+}
+
 type archiveEntryDTO struct {
 	Name       string `json:"name"`
 	Size       int64  `json:"size"`
@@ -49,7 +66,7 @@ func (s *Server) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	arch, err := archive.Open(s.absPath(res.Path), r.URL.Query().Get("password"))
+	arch, err := archive.Open(s.absPath(res.Path), archivePassword(r))
 	if err != nil {
 		writeArchiveError(w, err)
 		return
@@ -107,7 +124,7 @@ func (s *Server) handleArchiveEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	arch, err := archive.Open(s.absPath(res.Path), query.Get("password"))
+	arch, err := archive.Open(s.absPath(res.Path), archivePassword(r))
 	if err != nil {
 		writeArchiveError(w, err)
 		return
@@ -131,6 +148,10 @@ func (s *Server) handleArchiveEntry(w http.ResponseWriter, r *http.Request) {
 	// ETag 由资源、条目路径与大小决定，压缩包内容不变则 ETag 不变。
 	sum := sha256.Sum256([]byte(entry.Name + ":" + fmt.Sprint(entry.Size)))
 	etag := fmt.Sprintf(`"%s-%s"`, res.ID, hex.EncodeToString(sum[:8]))
+
+	// 解压是 CPU 密集操作：限制同时读取的条目数，超出的请求排队。
+	archiveEntrySem <- struct{}{}
+	defer func() { <-archiveEntrySem }()
 
 	serveEntryContent(w, r, etag, model.MIMEOf(entry.Name), entry.Size, func() (io.ReadCloser, error) {
 		return arch.Open(entry.Name)
@@ -288,6 +309,8 @@ func writeArchiveError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "不支持的压缩包格式")
 	case errors.Is(err, archive.ErrCorrupt):
 		writeError(w, http.StatusBadRequest, "压缩包已损坏")
+	case errors.Is(err, archive.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "压缩包体量超出上限")
 	case errors.Is(err, os.ErrNotExist):
 		writeError(w, http.StatusNotFound, "资源文件不存在")
 	default:

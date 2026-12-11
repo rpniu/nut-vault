@@ -49,6 +49,9 @@ func openRar(path, password string) (Archive, error) {
 			ModifiedAt: f.ModificationTime,
 		})
 	}
+	if err := checkLimits(a.entries); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 

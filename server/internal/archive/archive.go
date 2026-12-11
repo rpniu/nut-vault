@@ -5,6 +5,7 @@ package archive
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"strings"
@@ -30,7 +31,39 @@ var (
 	ErrUnsupportedFormat = errors.New("不支持的压缩包格式")
 	// ErrCorrupt 表示压缩包结构损坏或使用了不支持的压缩方法。
 	ErrCorrupt = errors.New("压缩包已损坏")
+	// ErrTooLarge 表示压缩包体量超出上限。
+	ErrTooLarge = errors.New("压缩包体量超出上限")
 )
+
+// 压缩包体量上限（契约「压缩包」一节）。
+//
+// 条目在 Open 时全部载入内存，声明的解压总量决定解压炸弹的放大倍数，
+// 两者都必须在打开阶段拦住：列目录树与读条目都依赖同一份条目表。
+const (
+	// MaxEntries 是条目数上限。
+	MaxEntries = 100_000
+	// MaxUncompressedBytes 是条目声明的解压总量上限。
+	MaxUncompressedBytes = 64 << 30
+)
+
+// checkLimits 校验条目数与声明的解压总量。
+func checkLimits(entries []Entry) error {
+	if len(entries) > MaxEntries {
+		return fmt.Errorf("%w: 条目数 %d 超过上限 %d", ErrTooLarge, len(entries), MaxEntries)
+	}
+	var total int64
+	for _, e := range entries {
+		// 单条先判上限再累加，避免超大尺寸相加溢出成负数。
+		if e.Size < 0 || e.Size > MaxUncompressedBytes {
+			return fmt.Errorf("%w: 条目 %q 的尺寸 %d 非法", ErrTooLarge, e.Name, e.Size)
+		}
+		total += e.Size
+		if total > MaxUncompressedBytes {
+			return fmt.Errorf("%w: 解压总量超过上限 %d 字节", ErrTooLarge, MaxUncompressedBytes)
+		}
+	}
+	return nil
+}
 
 // Entry 是压缩包内的一个条目。
 type Entry struct {

@@ -54,6 +54,11 @@ func openZip(path, password string) (Archive, error) {
 		})
 	}
 
+	if err := checkLimits(z.entries); err != nil {
+		rc.Close()
+		return nil, err
+	}
+
 	if z.encrypted {
 		if password == "" {
 			rc.Close()

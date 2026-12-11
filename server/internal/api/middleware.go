@@ -14,7 +14,7 @@ import (
 const (
 	corsAllowOrigin   = "*"
 	corsAllowMethods  = "GET,POST,PUT,PATCH,DELETE,OPTIONS"
-	corsAllowHeaders  = "Content-Type, Authorization, Range, If-None-Match"
+	corsAllowHeaders  = "Content-Type, Authorization, Range, If-None-Match, X-Archive-Password"
 	corsExposeHeaders = "Content-Length, Content-Range, Accept-Ranges, ETag, Content-Disposition"
 )
 
