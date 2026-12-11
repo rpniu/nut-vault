@@ -7,15 +7,16 @@
 ## 已实现的能力
 
 - **存储分离**：资源按库内路径落盘，元数据存 SQLite；启动时扫描磁盘与元数据的一致性，只报告差异、不做任何删除。
-- **多用户鉴权**：access token（15 分钟）+ refresh token（30 天），角色分管理员与普通用户。普通用户可浏览、上传与托管密码，写操作（改名、移动、删除、审核、校准、用户管理）仅管理员可用。
+- **多用户鉴权**：access token（15 分钟）+ refresh token（30 天），角色分管理员与普通用户。普通用户可浏览、上传与托管密码，写操作（改名、移动、删除、审核、校准、用户管理）仅管理员可用。登录连续失败 5 次锁定 15 分钟（429）；密码不少于 8 个字符且不超过 72 字节；改密、重置密码、降权与禁用都会立即吊销该用户的全部 refresh token。
 - **分片上传**：5 MB 分片，三步式（建会话 → 传分片 → 完成），支持乱序与断点续传；按内容哈希去重，同名冲突可选 `reject` 或 `rename`；会话 24 小时过期并自动清理。
 - **上传审核**：普通用户上传的文件进入待审核区，管理员通过后才入库；管理员自己的上传直接入库。
 - **搜索**：文件名（`LIKE`）、标签（精确匹配）、类型（`:pdf`）、全文内容（FTS5 trigram，仅纯文本）。语法 `#标签`、`:类型`、`"内容"`，可组合。
-- **预览接口**：文件内容支持 Range 分段、ETag 与条件请求；缩略图按需生成并缓存（jpg/png/gif/webp，宽度 32–1024）；压缩包可列目录树并流式读取内部文件（zip/7z/rar，均支持密码解密）。
+- **预览接口**：文件内容支持 Range 分段、ETag 与条件请求；缩略图按需生成并缓存（jpg/png/gif/webp，宽度 32–1024，源图单边超过 8192 像素或 64 MP 时不生成）；压缩包可列目录树并流式读取内部文件（zip/7z/rar，均支持密码解密，密码走 `X-Archive-Password` 请求头，条目数超过 10 万或解压总量超过 64 GB 时返回 413）。
 - **密码托管**：客户端加密后的密文存服务端，服务端不持有明文与解密密钥。
 - **回收站**：整树平移、还原、彻底清除、清空；不自动清理，占用超过阈值时在管理页告警。
 - **一致性校准**：识别「磁盘有库无」「库有磁盘无」「路径不一致」三类差异，逐条选择处理方式。
-- **操作日志**：写操作与校准动作留痕，读操作不记录；支持按动作、操作人、时间区间查询。
+- **操作日志**：写操作与校准动作留痕，读操作不记录；支持按动作、操作人、时间区间查询。字段按字符截断到 256，未认证的登录失败不会撑爆库。
+- **安全防护**：用户上传内容与管理页响应带 `nosniff`、CSP 与 `X-Frame-Options`；数据目录与落盘文件收紧到 0750 / 0640；上传落盘用独占占位加会话级互斥，避免并发覆盖；一致性处理前复核差异是否仍然成立，不成立返回 409。
 - **管理页**：七个功能区（统计概览、资源管理、上传审核、回收站、差异校准、操作日志、用户管理），构建产物内嵌在服务端。
 - **客户端**：Android、iOS、Web、Windows 四端。目录浏览（目录树、面包屑、列表与网格、游标分页、排序）、搜索（300 ms 防抖、四种语法、按类型分组）、五类预览（图片缩放与滑动切换、视频可选直接播放或下载后播放并支持倍速与全屏、文本行号与复制、PDF 翻页、压缩包条目就地预览）、多选上传队列（独立进度、取消、失败重试 3 次、断点续传）、下载（Web 交给浏览器、桌面弹保存框、移动端可写系统下载目录或自选位置）。
 
@@ -89,7 +90,7 @@ go build ./cmd/nutvault
 
 ### 客户端
 
-需要 Flutter 3.47 及以上。客户端不内置服务端地址，首次登录时填写。
+需要 Flutter 3.50.2（与 CI 一致；迁移到 `material_ui` 后最低 3.47）。客户端不内置服务端地址，首次登录时填写。
 
 ```bash
 cd client
@@ -100,7 +101,7 @@ flutter run -d chrome        # 或 -d windows，或已连接的 Android 设备
 打包：
 
 ```bash
-flutter build apk --release       # Android
+flutter build apk --release       # Android，产物在 build/app/outputs/flutter-apk/app-release.apk
 flutter build windows --release   # Windows 桌面
 flutter build web --release       # Web
 ```
@@ -108,6 +109,11 @@ flutter build web --release       # Web
 服务端地址按运行环境填写：真机填局域网 IP（如 `http://192.168.1.10:8080`），Android 模拟器用 `http://10.0.2.2:8080`，桌面与 Web 用 `http://localhost:8080`。
 
 Android 构建要求 Gradle 9.5.0、AGP 9.3.1 与 Kotlin Gradle Plugin 2.4.20（Flutter 3.50.2 模板默认值）；首次构建需拉取依赖，耗时明显长于后续构建。
+
+两点构建提示：
+
+- **签名**：`client/android/key.properties` 与 `app/nut-vault-release.jks` 不入库（见 `.gitignore`），缺失时 release 包会回退 debug 签名。CI 上缺 4 个签名 Secret 会直接构建失败，只有把仓库变量 `ALLOW_DEBUG_SIGNING` 设为 `1` 才放行。
+- **依赖镜像**：本机直连 `dl.google.com` 不稳定时，用用户级 `~/.gradle/init.gradle` 把 `pluginManagement` 与工程仓库指向阿里云（`maven.aliyun.com/repository/google`、`central`、`gradle-plugin`）。这份配置在仓库外，不影响 CI。
 
 ### 开发模式
 
@@ -139,7 +145,17 @@ data/
 └── 素材/…                 资源文件，按库内路径存放
 ```
 
-以 `.` 开头的四个目录与数据库文件不参与一致性扫描。
+以 `.` 开头的四个目录不参与一致性扫描；数据库文件若仍在数据目录内也会被跳过。
+
+**元数据可以独立存放**：设置 `NUTVAULT_DB_DIR` 后，数据库（含 `-wal`、`-shm`）移到该目录，资源与运行时目录仍留在 `NUTVAULT_DATA_DIR`。资源与 `.trash` / `.pending` / `.uploads` 必须同卷（回收站、审核通过、上传落盘依赖 `os.Rename` 的原子性），数据库则可以放到另一块盘。推荐布局：
+
+```
+nutvault/
+├── library/    NUTVAULT_DATA_DIR   资源树 + .pending / .uploads / .thumbs / .trash
+└── meta/       NUTVAULT_DB_DIR     nutvault.db  nutvault.db-wal  nutvault.db-shm
+```
+
+迁移用 `scripts/split_storage.py`（先停服，脚本只移动文件、不改 `.env`）。
 
 ## 环境变量
 
@@ -153,8 +169,9 @@ data/
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `PORT` | `8080` | 监听端口 |
-| `NUTVAULT_DATA_DIR` | `data` | 数据目录（资源、暂存、缩略图、回收站、数据库） |
-| `NUTVAULT_DB` | `<数据目录>/nutvault.db` | 元数据库路径 |
+| `NUTVAULT_DATA_DIR` | `data` | 资源目录（资源树、暂存、缩略图、回收站） |
+| `NUTVAULT_DB_DIR` | `<数据目录>` | 元数据库目录；独立存放后可与资源分卷 |
+| `NUTVAULT_DB` | `<NUTVAULT_DB_DIR>/nutvault.db` | 元数据库完整路径，优先于 `NUTVAULT_DB_DIR` |
 | `NUTVAULT_MAX_UPLOAD_MB` | `2048` | 单文件上传上限（2 GB） |
 | `NUTVAULT_TRASH_WARN_MB` | `5120` | 回收站占用告警阈值（5 GB） |
 | `NUTVAULT_JWT_SECRET` | 启动时随机生成 | access token 签名密钥；未配置时进程重启即失效 |
@@ -185,21 +202,24 @@ data/
 ## 测试
 
 ```bash
-cd server && go test ./...     # 283 项
-cd client && flutter test      # 53 项
+cd server && go test ./...     # 7 个包有测试，321 个测试函数
+cd client && flutter test      # 64 项
+cd client && flutter analyze   # 必须零告警
 ```
 
-| 包 | 用例数 | 覆盖内容 |
+| 包 | 测试函数 | 覆盖内容 |
 | --- | --- | --- |
-| `api` | 131 | 38 个接口的正常路径、错误码、越权、静态服务 |
+| `api` | 159 | 38 个接口的正常路径、错误码、越权、静态服务；登录限流、密码规则、会话吊销、并发上传与回收站回归、安全响应头、一致性复核 |
 | `store` | 56 | CRUD、分页、搜索、回收站、一致性、审计 |
-| `archive` | 26 | zip/7z/rar 格式识别与解密（含真实加密样本） |
+| `archive` | 27 | zip/7z/rar 格式识别与解密（含真实加密样本）、体量上限 |
 | `model` | 26 | 类型归类、路径校验、标签规范化、时间格式 |
-| `config` | 18 | 默认值、覆盖、非法值 |
-| `auth` | 18 | 登录、续期、禁用、最后管理员保护 |
-| `thumb` | 8 | 宽度收敛、缩放、缓存清理 |
+| `auth` | 25 | 登录、续期、禁用、最后管理员保护、密码规则与吊销 |
+| `config` | 18 | 默认值、覆盖、非法值、目录权限 |
+| `thumb` | 10 | 宽度收敛、缩放、缓存清理、尺寸上限与不支持标记 |
 
-客户端 53 项覆盖 HTTP 与续期、登录态、目录浏览、搜索、五类预览的调度、上传队列（分片切法、并发、取消、重试上限、断点续传）、下载落位与密码托管。`flutter analyze` 无告警，Android、Web、Windows 三端均能构建。
+客户端 64 项覆盖 HTTP 与续期、登录态、目录浏览、搜索、五类预览的调度、上传队列（分片切法、并发、取消、重试上限、断点续传）、下载落位与密码托管。`flutter analyze` 无告警，Android、Web、Windows 三端均能构建。
+
+改动接口后跑 `python scripts/check_api_contract.py` 核对契约与实现（接口、字段、状态码）。
 
 管理页没有自动化测试，靠手动验证；服务端的静态资源与 SPA 回退有测试覆盖。
 
@@ -216,7 +236,11 @@ cd client && flutter test      # 53 项
 - **solid 压缩包只能读出首个文件。** solid 归档的后续文件依赖前序解码，当前实现基于条目随机读取，后续条目会报「密码错误」（误导性提示）。修复方向见验证文档第 6 节。
 - **PDF 的加密标记未检测。** `encrypted` 字段目前只对压缩包回写；PDF 需要解析 trailer 中的加密字典，尚未实现。
 - **一致性校准的「忽略」不持久化。** 忽略只在当前进程内有效，重启后重新扫描会再次列出。
-- **access token 无状态。** 禁用或删除用户后，其已签发的 access token 在过期前（最长 15 分钟）仍然有效；refresh token 已同步删除，续期即失效。
+- **access token 无状态。** 禁用、删除、改密、重置密码或降权后，该用户的 refresh token 会立即全部吊销，但已签发的 access token 在过期前（最长 15 分钟）仍然有效。
+- **登录限流只存在进程内存。** 连续失败 5 次锁定 15 分钟，重启后计数清零；按用户名计数，攻击者可以锁定指定用户名（不存在的用户名同样计数，避免探测账号是否存在）。
+- **权限收紧只影响新文件。** 数据目录与落盘文件按 0750 / 0640 创建，历史文件仍是 0755 / 0644，需要时自行 `chmod`。
+- **归档上限按声明值判断。** 条目数与解压总量取自压缩包头部，伪造头部的压缩包仍可能解压出更多数据；读取条目时并发已限制为 4。
+- **缩略图的两个上限数值等价。** 单边 8192 像素的平方正好是 64 MP，总像素检查目前只是兜底。
 - **回收站不自动清理。** 超过阈值只在管理页告警，需要管理员手动清空。
 - **单实例部署。** SQLite 与本地文件系统，不支持多实例共享同一数据目录。
 
@@ -224,8 +248,11 @@ cd client && flutter test      # 53 项
 
 - 生产环境务必设置 `NUTVAULT_JWT_SECRET`：未设置时每次启动随机生成，重启会让所有 access token 失效（客户端需用 refresh token 续期）。
 - 单文件上限默认为 2 GB，反向代理需要放开请求体大小；上传走分片，单片 5 MB，代理无需按 2 GB 配置。
-- 建议前置 HTTPS 反向代理；接口与页面同源，不需要额外配置 CORS。
-- 备份时同时备份数据目录与元数据库（`.db` 与 `-wal`、`-shm` 一起复制）。
+- 建议前置 HTTPS 反向代理；接口与页面同源，不需要额外配置 CORS。跨域放行头已包含 `X-Archive-Password`。
+- 备份时同时备份数据目录与元数据库（`.db` 与 `-wal`、`-shm` 一起复制）。元数据独立存放后建议分开备份：数据库用 SQLite 在线备份（`.backup` 或 `VACUUM INTO`）高频保存，资源目录做低频增量；恢复时先恢复资源再恢复数据库，然后看启动日志的一致性扫描报告。
+- 启动时会把数据目录与四个运行时子目录收紧到 0750（已存在的目录也会 `chmod`），落盘文件为 0640；元数据库所在目录不改权限，因为它可能与其它服务共用。
+- CI 发布需要 4 个签名 Secret（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`），缺任一即构建失败；仅在验证流水线时把仓库变量 `ALLOW_DEBUG_SIGNING` 设为 `1` 临时放行。
+- 本地打包产物放在 `dist/`（已被 `.gitignore` 忽略）：`nutvault`（Linux amd64）、`nutvault.exe`（Windows）、`nutvault-release.apk`（Android 正式签名）。
 
 ## 文档
 
