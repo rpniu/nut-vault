@@ -51,12 +51,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
 
     final String url = ApiService.normalizeBaseUrl(raw);
+    final bool changed = url != ApiService.normalizeBaseUrl(ref.read(prefsProvider).serverUrl);
+    if (changed) {
+      // 地址换了就不再沿用旧登录态：保存后立刻发出的请求会把旧令牌发到新主机。
+      // 先对旧地址发登出，再切换地址。
+      await ref.read(authProvider.notifier).signOut();
+    }
     await ref.read(prefsProvider).setServerUrl(url);
     ref.read(apiServiceProvider).updateServerUrl(url);
     if (!mounted) return;
 
     setState(() {
-      _message = '地址已保存';
+      _message = changed ? '地址已保存，请重新登录' : '地址已保存';
       _serverController.text = url;
     });
     await _loadHealth();

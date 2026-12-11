@@ -26,6 +26,8 @@ const int _progressStep = 256 * 1024;
 /// 重试时先查会话的已传分片，跳过已完成部分，实现断点续传（决策 44）。
 class UploadQueue extends Notifier<List<UploadTask>> {
   final Map<String, CancelToken> _tokens = <String, CancelToken>{};
+  // 取消时发起的服务端会话清理，重试前必须等它完成。
+  final Map<String, Future<void>> _discards = <String, Future<void>>{};
   final _Semaphore _gate = _Semaphore(kMaxConcurrentUploads);
   int _sequence = 0;
   bool _disposed = false;
@@ -77,15 +79,22 @@ class UploadQueue extends Notifier<List<UploadTask>> {
 
     _tokens[id]?.cancel('用户取消');
     _update(id, (UploadTask t) => t.copyWith(state: UploadState.canceled));
-    if (task.uploadId != null) {
-      unawaited(_discardSession(task.uploadId!));
+    final String? uploadId = task.uploadId;
+    if (uploadId != null) {
+      // 记下清理任务：重试要等它完成，否则查询会话状态可能早于删除，
+      // 拿到已传分片后继续上传，随后 404 让任务直接失败。
+      _discards[id] = _discardSession(uploadId);
     }
   }
 
   /// 重试已失败或已取消的任务。会话仍有效时从断点续传。
-  void retry(String id) {
+  Future<void> retry(String id) async {
     final UploadTask? task = _find(id);
     if (task == null || !task.state.isTerminal || task.state == UploadState.done) return;
+
+    final bool wasCanceled = task.state == UploadState.canceled;
+    final Future<void>? discarding = _discards.remove(id);
+    if (discarding != null) await discarding;
 
     _update(
       id,
@@ -95,6 +104,8 @@ class UploadQueue extends Notifier<List<UploadTask>> {
         uploadedBytes: 0,
         retries: 0,
         duplicate: false,
+        // 取消时服务端会话已被删除，重试必须新建；失败重试保留会话以便断点续传。
+        uploadId: wasCanceled ? null : t.uploadId,
       ),
     );
     unawaited(_run(id));
@@ -102,11 +113,15 @@ class UploadQueue extends Notifier<List<UploadTask>> {
 
   /// 移除单个已结束的任务。
   void remove(String id) {
+    _discards.remove(id);
     state = state.where((UploadTask task) => task.id != id).toList();
   }
 
   /// 清空所有已结束的任务。
   void clearFinished() {
+    for (final UploadTask task in state.where((UploadTask t) => t.state.isTerminal)) {
+      _discards.remove(task.id);
+    }
     state = state.where((UploadTask task) => !task.state.isTerminal).toList();
   }
 
@@ -196,7 +211,7 @@ class UploadQueue extends Notifier<List<UploadTask>> {
       final _CreatedUpload created = await _withRetry(
         id,
         token,
-        () => _createUpload(api, task, hash),
+        () => _createUpload(api, task, hash, token),
       );
       uploadId = created.uploadId;
       chunkSize = created.chunkSize;
@@ -209,6 +224,13 @@ class UploadQueue extends Notifier<List<UploadTask>> {
           totalChunks: totalChunks,
         ),
       );
+
+      // 建会话期间被取消：cancel() 当时还拿不到 uploadId，这里补一次清理，
+      // 否则会话留在服务端直到过期。
+      if (token.isCancelled) {
+        await _discardSession(uploadId);
+        throw const _CanceledException();
+      }
     }
 
     // 断点续传时把已传分片的字节数计入进度。
@@ -281,6 +303,7 @@ class UploadQueue extends Notifier<List<UploadTask>> {
     ApiService api,
     UploadTask task,
     String? hash,
+    CancelToken token,
   ) async {
     try {
       final Response<dynamic> response = await api.dio.post<dynamic>(
@@ -292,6 +315,7 @@ class UploadQueue extends Notifier<List<UploadTask>> {
           'on_conflict': 'rename',
           'hash': ?hash,
         },
+        cancelToken: token,
       );
       final Map<String, dynamic> data = response.data as Map<String, dynamic>;
       return _CreatedUpload(
