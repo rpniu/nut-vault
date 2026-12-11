@@ -18,7 +18,7 @@ Web 客户端与 API 可能不同源，因此所有响应带 CORS 头：
 | --- | --- |
 | `Access-Control-Allow-Origin` | `*` |
 | `Access-Control-Allow-Methods` | `GET,POST,PUT,PATCH,DELETE,OPTIONS` |
-| `Access-Control-Allow-Headers` | `Content-Type, Authorization, Range, If-None-Match` |
+| `Access-Control-Allow-Headers` | `Content-Type, Authorization, Range, If-None-Match, X-Archive-Password` |
 | `Access-Control-Expose-Headers` | `Content-Length, Content-Range, Accept-Ranges, ETag, Content-Disposition` |
 
 `OPTIONS` 预检返回 `204`。
@@ -467,8 +467,11 @@ logo #素材 :pdf    三者同时满足（AND）
 
 按需生成并缓存 JPEG（决策 28）。宽度收敛到 32~1024，只缩小不放大。
 
+源图单边超过 8192 像素或总像素超过 64 MP 时不生成缩略图，按「不支持」返回 404；
+解码失败的源图会写入不支持标记，同一资源的后续请求不再重复解码。
+
 **响应 200** — `image/jpeg`，`Cache-Control: private, max-age=604800, immutable`
-**响应 404** — `{"error": "该资源不支持缩略图"}`（非图片，或 SVG）
+**响应 404** — `{"error": "该资源不支持缩略图"}`（非图片、SVG、尺寸超限或解码失败）
 
 ---
 
@@ -478,7 +481,10 @@ logo #素材 :pdf    三者同时满足（AND）
 
 列出压缩包内目录树（决策 19、22）。
 
-**查询参数**：`password`（可选，加密包需要）
+**密码**：加密包需要，优先用请求头 `X-Archive-Password`；查询参数 `password` 保留兼容
+（旧客户端与已分享的链接），两者都提供时以请求头为准。
+
+**体量上限**：条目数超过 100000，或条目声明的解压总量超过 64 GB 时返回 `413`。
 
 **响应 200**
 
@@ -497,12 +503,15 @@ logo #素材 :pdf    三者同时满足（AND）
 
 **响应 400** — `{"error": "需要密码"}`（加密包未提供密码）
 **响应 403** — `{"error": "密码错误"}`
+**响应 413** — `{"error": "压缩包体量超出上限"}`
 
 ### `GET /api/resources/{id}/archive/entry?path=docs/readme.md&password=xxx`
 
 流式读取压缩包内某个文件（不落盘，决策 19）。响应同「文件内容」一节，支持 Range。
+密码同列表接口，优先用请求头 `X-Archive-Password`；同时读取的条目数上限为 4，超出的请求排队。
 
 **响应 404** — 压缩包内无此路径
+**响应 413** — 压缩包体量超出上限
 
 ---
 
@@ -753,7 +762,7 @@ logo #素材 :pdf    三者同时满足（AND）
 | `404` | 不存在 | 资源、文件、路径不存在 |
 | `409` | 冲突 | 内容重复、目标路径占用、用户名已存在 |
 | `410` | 已过期 | 上传会话超时 |
-| `413` | 体积超限 | 超过单文件上限 |
+| `413` | 体积超限 | 超过单文件上限、压缩包体量超出上限 |
 | `416` | 区间越界 | Range 起点超出文件末尾 |
 | `500` | 服务端错误 | 数据库或磁盘故障 |
 | `507` | 空间不足 | 磁盘写满 |
