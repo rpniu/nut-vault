@@ -423,16 +423,13 @@ func (s *Server) updateResource(ctx context.Context, cur *model.Resource, req up
 	cur.Name = name
 	cur.UpdatedAt = now
 
-	if err := s.store.Update(ctx, cur); err != nil {
+	// 父记录与子树路径必须在同一事务内改写：分开提交时若子树改写失败，父记录指向
+	// 新路径而子孙仍指向旧路径，物理目录又已移走，整树成为 db_only 差异。任一失败
+	// 在此回滚记录，并把物理文件移回原位，保持「记录失败则把文件移回」（决策 1、5）。
+	if _, err := s.store.MoveTree(ctx, cur, oldPath, now); err != nil {
+		log.Printf("更新移动记录失败: %v", err)
 		s.rollbackMove(oldPath, newPath)
 		return nil, mapStoreError(err)
-	}
-	if cur.IsDir() {
-		if _, err := s.store.UpdateSubtreePaths(ctx, oldPath, newPath, now); err != nil {
-			log.Printf("改写子树路径失败: %v", err)
-			s.rollbackMove(oldPath, newPath)
-			return nil, err
-		}
 	}
 
 	return s.loadResource(ctx, cur.ID)

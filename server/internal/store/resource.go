@@ -124,6 +124,16 @@ func (s *Store) Update(ctx context.Context, r *model.Resource) error {
 	}
 	defer tx.Rollback()
 
+	if err := updateResource(ctx, tx, r); err != nil {
+		return err
+	}
+
+	// 内容索引不随名称、路径与标签变化，无需在此同步。
+	return tx.Commit()
+}
+
+// updateResource 在给定事务内更新资源本身并同步标签，供 Update 与 MoveTree 共用。
+func updateResource(ctx context.Context, tx *sql.Tx, r *model.Resource) error {
 	taken, err := pathTaken(ctx, tx, r.Path, r.ID)
 	if err != nil {
 		return err
@@ -155,8 +165,7 @@ func (s *Store) Update(ctx context.Context, r *model.Resource) error {
 		return err
 	}
 
-	// 内容索引不随名称、路径与标签变化，无需在此同步。
-	return tx.Commit()
+	return nil
 }
 
 // SetContent 写入资源的内容索引，仅用于纯文本文件（决策 31）。
@@ -239,6 +248,20 @@ func (s *Store) UpdateSubtreePaths(ctx context.Context, oldPath, newPath string,
 	}
 	defer tx.Rollback()
 
+	affected, err := updateSubtreePaths(ctx, tx, oldPath, newPath, at)
+	if err != nil {
+		return 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return affected, nil
+}
+
+// updateSubtreePaths 在给定事务内改写子树路径，供 UpdateSubtreePaths 与 MoveTree
+// （需要与目录自身的更新落在同一事务）共用。
+func updateSubtreePaths(ctx context.Context, tx *sql.Tx, oldPath, newPath string, at time.Time) (int, error) {
 	// substr 按字符计数（而非字节），因此前缀长度用字符数计算。
 	// 路径恒以 / 开头，从第 prefixLen 个字符起即为相对子路径。
 	prefixLen := utf8.RuneCountInString(oldPath) + 1
@@ -256,11 +279,41 @@ func (s *Store) UpdateSubtreePaths(ctx context.Context, oldPath, newPath string,
 	if err != nil {
 		return 0, fmt.Errorf("读取影响行数失败: %w", err)
 	}
+	return int(affected), nil
+}
+
+// MoveTree 在同一事务内更新目录自身并改写其全部未删除子孙的路径前缀。
+//
+// 目录移动必须原子完成：分两步提交时，若子孙改写失败而目录自身已提交，目录记录指向
+// 新路径、子孙记录仍指向旧路径，而旧路径的物理目录已被移走，整树成为 db_only 差异
+// （决策 1、5）。因此这里把两步放进同一事务，任一失败整体回滚，调用方只需把物理文件
+// 移回原位即可回到一致状态。
+//
+// r.Path 必须已经是移动后的新路径；oldPath 是移动前的路径。返回被改写的子孙记录数，
+// 目录自身不存在或已删除时返回 ErrNotFound。
+func (s *Store) MoveTree(ctx context.Context, r *model.Resource, oldPath string, at time.Time) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := updateResource(ctx, tx, r); err != nil {
+		return 0, err
+	}
+
+	affected := 0
+	if r.IsDir() {
+		affected, err = updateSubtreePaths(ctx, tx, oldPath, r.Path, at)
+		if err != nil {
+			return 0, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("提交事务失败: %w", err)
 	}
-	return int(affected), nil
+	return affected, nil
 }
 
 // ListDescendants 列出目录下的全部未删除子孙（不含目录自身），按路径排序。
