@@ -496,7 +496,7 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 	}
 
 	trashAbs := filepath.Join(s.cfg.DataDir, config.TrashDirName, cur.ID)
-	if err := os.MkdirAll(filepath.Dir(trashAbs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(trashAbs), 0o750); err != nil {
 		log.Printf("创建回收站目录失败: %v", err)
 		return internalError("创建回收站目录失败")
 	}

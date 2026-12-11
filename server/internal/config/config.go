@@ -127,6 +127,10 @@ func readDotEnv(path string) (vars map[string]string, loaded bool, err error) {
 //
 // 创建数据目录本身与四个固定子目录：缩略图缓存、待审核文件、分片上传会话与回收站。
 // 元数据库所在目录一并创建，数据库可被配置到数据目录之外。
+//
+// 数据目录与四个子目录收紧到 0750：未审核文件与回收站内容不应被同主机其他用户读取。
+// 已存在的目录不会因 MkdirAll 改变权限，因此显式 chmod 一次。
+// 元数据库所在目录只确保存在、不改权限：它可能与其它服务共用。
 func (c *Config) EnsureDirs() error {
 	dirs := []string{
 		c.DataDir,
@@ -134,12 +138,20 @@ func (c *Config) EnsureDirs() error {
 		filepath.Join(c.DataDir, PendingDirName),
 		filepath.Join(c.DataDir, UploadsDirName),
 		filepath.Join(c.DataDir, TrashDirName),
-		filepath.Dir(c.DBPath),
 	}
 
 	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return fmt.Errorf("创建目录 %s 失败: %w", dir, err)
+		}
+		if err := os.Chmod(dir, 0o750); err != nil {
+			return fmt.Errorf("收紧目录 %s 权限失败: %w", dir, err)
+		}
+	}
+
+	if dbDir := filepath.Dir(c.DBPath); dbDir != "" {
+		if err := os.MkdirAll(dbDir, 0o755); err != nil {
+			return fmt.Errorf("创建目录 %s 失败: %w", dbDir, err)
 		}
 	}
 	return nil

@@ -97,7 +97,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 
 	trashAbs := s.absPath(cur.TrashPath)
 	targetAbs := s.absPath(cur.Path)
-	if err := os.MkdirAll(filepath.Dir(targetAbs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(targetAbs), 0o750); err != nil {
 		log.Printf("创建还原目录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return

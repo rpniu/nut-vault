@@ -102,7 +102,7 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 
 	src := s.pendingPath(item.StorageName)
 	dst := s.absPath(targetPath)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		log.Printf("创建目标目录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return

@@ -652,7 +652,7 @@ func (s *Server) moveDiskToDBPath(ctx context.Context, res *model.Resource, disk
 
 	src := s.absPath(diskPath)
 	dst := s.absPath(res.Path)
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		log.Printf("创建目标目录失败: %v", err)
 		return internalError("创建目标目录失败")
 	}

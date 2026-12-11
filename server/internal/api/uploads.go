@@ -208,7 +208,7 @@ func (s *Server) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	uploadID := uploadIDPrefix + randomHex(12)
-	if err := os.MkdirAll(s.uploadDir(uploadID), 0o755); err != nil {
+	if err := os.MkdirAll(s.uploadDir(uploadID), 0o750); err != nil {
 		log.Printf("创建上传目录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
@@ -260,7 +260,7 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 
 	expected := expectedChunkSize(sess, index)
 	dir := s.uploadDir(sess.UploadID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		log.Printf("创建上传目录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
@@ -270,7 +270,8 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 	tmpPath := filepath.Join(dir, fmt.Sprintf("%d-%s.part", index, randomHex(8)))
 	finalPath := filepath.Join(dir, fmt.Sprintf("%d.chunk", index))
 
-	file, err := os.Create(tmpPath)
+	// 临时分片收紧到 0640：未审核内容不应被同主机其他用户读取。
+	file, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
 	if err != nil {
 		log.Printf("创建分片文件失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
@@ -456,7 +457,7 @@ func (s *Server) completeAsPending(w http.ResponseWriter, ctx context.Context, s
 	}
 
 	absPending := filepath.Join(s.cfg.DataDir, config.PendingDirName, pendingID)
-	if err := os.MkdirAll(filepath.Dir(absPending), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(absPending), 0o750); err != nil {
 		os.Remove(mergedPath)
 		log.Printf("创建暂存目录失败: %v", err)
 		writeError(w, http.StatusInternalServerError, msgInternal)
@@ -597,7 +598,7 @@ func (s *Server) verifyChunksComplete(sess *store.UploadSession) error {
 
 // mergeChunks 把分片按序合并到目标文件，同时计算内容哈希。
 func (s *Server) mergeChunks(sess *store.UploadSession, dest string) (string, error) {
-	out, err := os.Create(dest)
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
 	if err != nil {
 		log.Printf("创建合并文件失败: %v", err)
 		return "", internalError("合并分片失败")
@@ -696,12 +697,12 @@ func (s *Server) reserveTarget(ctx context.Context, sess *store.UploadSession) (
 			return "", "", err
 		}
 		absPath := s.absPath(relPath)
-		if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(absPath), 0o750); err != nil {
 			log.Printf("创建目标目录失败: %v", err)
 			return "", "", internalError("创建目标目录失败")
 		}
 
-		file, err := os.OpenFile(absPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		file, err := os.OpenFile(absPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 		if err == nil {
 			file.Close()
 			return relPath, absPath, nil

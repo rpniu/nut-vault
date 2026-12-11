@@ -111,10 +111,10 @@ func (g *Generator) UnsupportedPath(id string, width int) string {
 
 // markUnsupported 写入不支持标记，失败时静默忽略（只是失去负缓存）。
 func (g *Generator) markUnsupported(id string, width int) {
-	if err := os.MkdirAll(g.dir, 0o755); err != nil {
+	if err := os.MkdirAll(g.dir, 0o750); err != nil {
 		return
 	}
-	_ = os.WriteFile(g.UnsupportedPath(id, width), nil, 0o644)
+	_ = os.WriteFile(g.UnsupportedPath(id, width), nil, 0o640)
 }
 
 // Generate 生成缩略图并写入缓存。
@@ -169,13 +169,14 @@ func (g *Generator) Generate(id, srcPath string, width int) error {
 	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, draw.Over, nil)
 
-	if err := os.MkdirAll(g.dir, 0o755); err != nil {
+	if err := os.MkdirAll(g.dir, 0o750); err != nil {
 		return fmt.Errorf("创建缓存目录失败: %w", err)
 	}
 
 	finalPath := g.Path(id, width)
 	tmpPath := finalPath + "." + randomSuffix() + ".tmp"
-	out, err := os.Create(tmpPath)
+	// 缓存文件收紧到 0640：缩略图由源文件派生，不应被同主机其他用户读取。
+	out, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
 	if err != nil {
 		return fmt.Errorf("创建缓存文件失败: %w", err)
 	}
