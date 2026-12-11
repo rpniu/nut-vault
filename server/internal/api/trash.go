@@ -198,6 +198,17 @@ func (s *Server) purgeTrashItem(ctx context.Context, cur *model.Resource) error 
 		return mapStoreError(err)
 	}
 
+	// 物理删除前重新确认原路径未被活跃记录占用（决策 35 同款冲突语义）：删除与
+	// 冲突检查之间没有跨两者的锁，这是缩小窗口而非消除窗口；记录侧的兜底由
+	// PurgeTree 的 deleted_at IS NOT NULL 过滤保证，活跃记录不会被删。
+	taken, err := s.pathTaken(ctx, cur.Path)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return conflict("原路径已被占用，无法彻底清除")
+	}
+
 	if cur.TrashPath != "" {
 		if err := os.RemoveAll(s.absPath(cur.TrashPath)); err != nil {
 			log.Printf("删除回收站文件失败: %v", err)

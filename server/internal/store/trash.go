@@ -156,6 +156,12 @@ func (s *Store) RestoreTree(ctx context.Context, id string, at time.Time) (int, 
 // PurgeTree 彻底删除资源及其全部子孙的记录。返回被删除的记录数。
 //
 // 关联的标签与托管密码随外键一并删除。
+//
+// 删除范围必须带 deleted_at IS NOT NULL：唯一索引 idx_resources_active_path 只约束
+// 活跃记录（store.go），资源进回收站后原路径即被释放，可以被新资源重新占用。若此处
+// 不过滤，清空回收站会把同路径的活跃记录连同其标签与托管密码一并删掉，物理文件则留在
+// 磁盘上成为孤儿。还原（RestoreTree）与软删除（SoftDeleteTree）都带该过滤，此处与
+// 它们保持一致。
 func (s *Store) PurgeTree(ctx context.Context, id string) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -174,7 +180,7 @@ func (s *Store) PurgeTree(ctx context.Context, id string) (int, error) {
 	}
 
 	res, err := tx.ExecContext(ctx,
-		`DELETE FROM resources WHERE path = ? OR path LIKE ? ESCAPE '\'`, path, likePrefix(path))
+		`DELETE FROM resources WHERE deleted_at IS NOT NULL AND (path = ? OR path LIKE ? ESCAPE '\')`, path, likePrefix(path))
 	if err != nil {
 		return 0, fmt.Errorf("彻底删除资源失败: %w", err)
 	}
