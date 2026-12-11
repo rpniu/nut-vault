@@ -73,13 +73,10 @@ async function refreshAccessToken() {
 }
 
 /**
- * 发起接口请求。
- *
- * @param {string} path 接口路径，如 /api/resources
- * @param {object} options fetch 选项，body 为对象时自动序列化
- * @param {boolean} retried 是否已重试过，避免续期后再次 401 时无限循环
+ * 发起带鉴权的 fetch，并在 access token 过期时续期重试一次。
+ * JSON 与文件请求共用这一层，避免媒体预览绕过自动续期。
  */
-export async function request(path, options = {}, retried = false) {
+async function fetchWithAuth(path, options = {}, retried = false) {
   const tokens = loadTokens()
   const headers = { ...(options.headers || {}) }
 
@@ -93,35 +90,57 @@ export async function request(path, options = {}, retried = false) {
   }
 
   const res = await fetch(path, { ...options, headers, body })
-
   if (res.status === 401 && !retried && tokens?.refresh_token) {
     try {
       await refreshAccessToken()
-      return request(path, options, true)
+      return fetchWithAuth(path, options, true)
     } catch {
       // 续期失败按未登录处理，交由调用方与路由守卫处理。
     }
   }
+  return res
+}
 
+/** 读取接口的 JSON 响应；非 JSON 错误体保留为 error 文案。 */
+async function readPayload(res) {
+  const text = await res.text()
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return { error: text }
+  }
+}
+
+function responseError(res, payload) {
+  const err = new Error(payload?.error || `请求失败（${res.status}）`)
+  err.status = res.status
+  err.payload = payload
+  return err
+}
+
+/**
+ * 发起 JSON 接口请求。
+ *
+ * @param {string} path 接口路径，如 /api/resources
+ * @param {object} options fetch 选项，body 为对象时自动序列化
+ */
+export async function request(path, options = {}) {
+  const res = await fetchWithAuth(path, options)
   if (res.status === 204) return null
 
-  const text = await res.text()
-  let payload = null
-  if (text) {
-    try {
-      payload = JSON.parse(text)
-    } catch {
-      payload = { error: text }
-    }
-  }
-
-  if (!res.ok) {
-    const err = new Error(payload?.error || `请求失败（${res.status}）`)
-    err.status = res.status
-    err.payload = payload
-    throw err
-  }
+  const payload = await readPayload(res)
+  if (!res.ok) throw responseError(res, payload)
   return payload
+}
+
+/**
+ * 读取文件内容。浏览器媒体标签不能携带 Bearer 头，需先取 Blob 再生成同源对象 URL。
+ */
+export async function requestBlob(path, options = {}) {
+  const res = await fetchWithAuth(path, options)
+  if (!res.ok) throw responseError(res, await readPayload(res))
+  return res.blob()
 }
 
 /** 登录并保存登录态，返回用户信息。 */

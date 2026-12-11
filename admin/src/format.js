@@ -45,6 +45,7 @@ export function kindLabel(kind) {
     {
       image: '图片',
       video: '视频',
+      audio: '音频',
       text: '文本',
       pdf: 'PDF',
       archive: '压缩包',

@@ -19,8 +19,10 @@ const (
 	// HTML 或 SVG 也不会在同源下执行脚本。配合 nosniff 阻止按内容猜测类型。
 	cspUserContent = "default-src 'none'; sandbox"
 	// cspAdmin 用于内嵌管理页：只允许同源资源。style-src 放开 unsafe-inline，
-	// 因为 Vue 的 :style 绑定会写入行内 style 属性。
-	cspAdmin = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+	// 因为 Vue 的 :style 绑定会写入行内 style 属性。blob: 仅用于管理页带鉴权
+	// 读取后自行创建的媒体与 PDF 对象 URL，用户文件的原始响应仍使用沙箱 CSP。
+	cspAdmin = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +
+		"frame-src 'self' blob:; style-src 'self' 'unsafe-inline'; " +
 		"script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
 

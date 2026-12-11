@@ -44,7 +44,15 @@ func TestAdminSecurityHeaders(t *testing.T) {
 	if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
 		t.Errorf("Referrer-Policy = %q, 期望 no-referrer", got)
 	}
-	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
-		t.Errorf("Content-Security-Policy = %q, 期望含 frame-ancestors 'none'", got)
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, want := range []string{
+		"frame-ancestors 'none'",
+		"img-src 'self' data: blob:",
+		"media-src 'self' blob:",
+		"frame-src 'self' blob:",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("Content-Security-Policy = %q，期望含 %q", csp, want)
+		}
 	}
 }

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { request } from '../api'
 import { breadcrumbs, formatBytes, formatTime, kindLabel } from '../format'
 import { notify, notifyError } from '../toast'
+import ResourcePreview from '../components/ResourcePreview.vue'
 
 const state = reactive({
   path: '/',
@@ -18,6 +19,7 @@ const hasMore = ref(false)
 const loading = ref(false)
 const error = ref('')
 const selectedIds = ref([])
+const previewItem = ref(null)
 
 // 游标分页需要记录历史，才能回到上一页。
 const cursorStack = ref([])
@@ -27,6 +29,7 @@ const crumbs = computed(() => breadcrumbs(state.path))
 const allSelected = computed(
   () => items.value.length > 0 && selectedIds.value.length === items.value.length,
 )
+const previewFiles = computed(() => items.value.filter((item) => item.type !== 'dir'))
 
 function buildQuery(cursor) {
   const params = new URLSearchParams()
@@ -117,6 +120,10 @@ function toggleSelect(id) {
 
 function toggleSelectAll() {
   selectedIds.value = allSelected.value ? [] : items.value.map((item) => item.id)
+}
+
+function openPreview(item) {
+  previewItem.value = item
 }
 
 async function rename(item) {
@@ -294,7 +301,7 @@ onMounted(() => load())
               <a v-if="item.type === 'dir'" href="#" @click.prevent="enterDir(item)">
                 {{ item.name }}/
               </a>
-              <span v-else>{{ item.name }}</span>
+              <a v-else href="#" @click.prevent="openPreview(item)">{{ item.name }}</a>
               <span v-if="item.type === 'dir'" class="muted">（{{ item.item_count }} 项）</span>
             </td>
             <td>
@@ -308,6 +315,7 @@ onMounted(() => load())
             </td>
             <td class="muted">{{ formatTime(item.updated_at) }}</td>
             <td class="actions">
+              <button v-if="item.type !== 'dir'" @click="openPreview(item)">预览</button>
               <button @click="rename(item)">重命名</button>
               <button @click="move(item)">移动</button>
               <button v-if="item.type !== 'dir'" @click="editTags(item)">标签</button>
@@ -323,6 +331,14 @@ onMounted(() => load())
         <span class="muted">共 {{ total }} 项，每页 50 条</span>
       </div>
     </div>
+
+    <ResourcePreview
+      v-if="previewItem"
+      :resource="previewItem"
+      :siblings="previewFiles"
+      @close="previewItem = null"
+      @select="previewItem = $event"
+    />
   </div>
 </template>
 
