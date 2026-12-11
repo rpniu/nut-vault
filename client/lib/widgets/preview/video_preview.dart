@@ -43,6 +43,8 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
   String? _error;
   bool _fullscreen = false;
   bool _downloading = false;
+  // 准备播放源期间置位，防止重复点击创建多个控制器与临时文件。
+  bool _starting = false;
   double _downloadProgress = 0;
 
   PlaybackPlatform get _platform => widget.platform ?? const SystemPlaybackPlatform();
@@ -56,6 +58,13 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
       prepared.controller.removeListener(_onTick);
       unawaited(prepared.release());
     }
+    // 全屏状态由本组件写入，销毁时必须还原：在 PageView 里左右滑动会销毁组件，
+    // 不还原会永久停在横屏与沉浸模式。
+    if (_fullscreen) {
+      _fullscreen = false;
+      unawaited(SystemChrome.setPreferredOrientations(DeviceOrientation.values));
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
     super.dispose();
   }
 
@@ -65,9 +74,13 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
 
   /// 流式播放：地址与鉴权头交给播放后端。
   Future<void> _startStreaming() async {
+    if (_starting) return;
     final ApiService api = ref.read(apiServiceProvider);
     final String? token = ref.read(prefsProvider).accessToken;
-    setState(() => _error = null);
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
 
     try {
       final PreparedPlayback prepared = _platform.prepareStreaming(
@@ -80,15 +93,19 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     } catch (err) {
       if (!mounted) return;
       setState(() => _error = '视频无法播放：$err');
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
   }
 
   /// 下载后播放：带鉴权头取到本地再播，可取消。
   Future<void> _startDownloaded() async {
+    if (_starting) return;
     final ApiService api = ref.read(apiServiceProvider);
     final CancelToken token = CancelToken();
     _cancelToken = token;
     setState(() {
+      _starting = true;
       _error = null;
       _downloading = true;
       _downloadProgress = 0;
@@ -127,6 +144,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
       });
     } finally {
       _cancelToken = null;
+      if (mounted) setState(() => _starting = false);
     }
   }
 
@@ -136,6 +154,15 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
 
   /// 初始化控制器并开始播放；失败时释放播放源并显示原因。
   Future<void> _attach(PreparedPlayback prepared) async {
+    // 先释放已有播放源：直接覆盖会让旧控制器与临时文件永远不被清理。
+    final PreparedPlayback? previous = _prepared;
+    if (previous != null) {
+      previous.controller.removeListener(_onTick);
+      _prepared = null;
+      _controller = null;
+      await previous.release();
+    }
+
     try {
       await prepared.controller.initialize();
       prepared.controller.addListener(_onTick);
@@ -236,17 +263,21 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                 alignment: WrapAlignment.center,
                 children: <Widget>[
                   FilledButton.icon(
-                    onPressed: streaming ? _startStreaming : null,
+                    onPressed: streaming && !_starting ? _startStreaming : null,
                     icon: const Icon(Icons.play_arrow),
                     label: const Text('直接播放'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: _startDownloaded,
+                    onPressed: _starting ? null : _startDownloaded,
                     icon: const Icon(Icons.download_outlined),
                     label: const Text('下载后播放'),
                   ),
                 ],
               ),
+              if (_starting) ...<Widget>[
+                const SizedBox(height: 12),
+                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+              ],
               if (!streaming) ...<Widget>[
                 const SizedBox(height: 12),
                 Text(
