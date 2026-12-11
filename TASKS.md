@@ -34,13 +34,13 @@
   - 依赖决策：25、47
 
 - [x] **T0-3 配置模块**
-  - [x] `internal/config`：环境变量读取（`PORT`、`NUTVAULT_DATA_DIR`、`NUTVAULT_DB`、`NUTVAULT_MAX_UPLOAD_MB`、JWT 密钥）
+  - [x] `internal/config`：环境变量读取（`PORT`、`NUTVAULT_DATA_DIR`、`NUTVAULT_LIBRARY_DIR`、`NUTVAULT_RUNTIME_DIR`、`NUTVAULT_DB_DIR`、`NUTVAULT_DB`、`NUTVAULT_MAX_UPLOAD_MB`、JWT 密钥）
   - [x] 上传上限默认 2 GB
   - [x] 验收：单元测试覆盖默认值与覆盖值
   - 依赖决策：43
 
 - [x] **T0-4 数据目录初始化**
-  - [x] 启动时确保目录存在：`<data>/`、`<data>/.thumbs/`、`<data>/.pending/`、`<data>/.uploads/`
+  - [x] 启动时确保目录存在：`<data>/library/`、`<data>/runtime/{.thumbs,.pending,.uploads,.trash}/`、`<data>/meta/`
   - [x] 验收：目录不存在时自动创建，已存在时不报错
   - 依赖决策：73、74
 

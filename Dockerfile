@@ -9,7 +9,8 @@
 # 运行：docker run -d -p 8080:8080 -v nutvault-data:/data \
 #         -e NUTVAULT_JWT_SECRET=<32字节随机串> nutvault
 # 注意：JWT 密钥不设置时每次启动随机生成，容器重启后所有已签发 access token 失效；
-# 生产环境必须固定密钥。数据（资源文件、元数据库、缩略图、回收站）都在 /data 卷。
+# 生产环境必须固定密钥。数据都在 /data 卷：资源树 /data/library、运行时状态 /data/runtime
+# （缩略图、待审核、分片、回收站）、元数据库 /data/meta。
 
 # ---------- 阶段 1：管理页前端 ----------
 FROM node:22-alpine AS webui
