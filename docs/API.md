@@ -452,6 +452,8 @@ logo #素材 :pdf    三者同时满足（AND）
 | `Cache-Control` | `private, max-age=604800, immutable` |
 | `Accept-Ranges` | `bytes` |
 | `Content-Disposition` | 仅 `download=1` 时下发，含 ASCII 兜底名与 UTF-8 名 |
+| `X-Content-Type-Options` | `nosniff` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox`（浏览器直接打开 HTML/SVG 时不执行脚本） |
 
 **状态码**
 
@@ -646,6 +648,9 @@ logo #素材 :pdf    三者同时满足（AND）
 | `path_mismatch` | `use_disk` / `use_db` | 采用磁盘路径 / 采用库路径（移动文件） |
 
 **响应 200** — `{"ok": true, "remaining": 2}`
+**响应 404** — 差异不存在或已处理
+**响应 409** — 差异在扫描之后已变化（路径已被登记、磁盘文件已消失或已出现），
+需重新扫描后再处理：差异 ID 每次扫描重新编号，按旧 ID 操作可能作用到另一个对象上
 
 ---
 
