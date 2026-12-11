@@ -24,6 +24,8 @@ services:
     # image: ghcr.io/<owner>/nutvault:<tag>
     container_name: nutvault
     ports:
+      # 绑定全部网卡且不终止 TLS：令牌与内容以明文传输。暴露到局域网以外时应改为
+      # '127.0.0.1:8080:8080'，并在前置的反向代理上终止 TLS。
       - '8080:8080'
     # 缺失即报错，避免忘记创建 .env 就启动、拿到一份随机密钥。
     env_file:

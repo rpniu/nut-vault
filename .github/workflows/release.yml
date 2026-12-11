@@ -63,7 +63,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 还原签名密钥（未配置 Secrets 时跳过，回退 debug 签名不断链）。
+      # 还原签名密钥（未配置 Secrets 时直接失败）。
+      # debug 密钥是公开的通用密钥，用它发布的包可被同签名的恶意包替换，
+      # 因此正式 tag 构建必须配置 4 个签名 Secrets；仅在验证流水线时用仓库变量
+      # ALLOW_DEBUG_SIGNING=1 临时放行。
       # 密钥库固定写到 client/android/nut-vault-release.jks，与生成的
       # key.properties 里 storeFile=nut-vault-release.jks 一致（相对 client/android/ 解析）。
       - name: 还原签名密钥
@@ -72,11 +75,17 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ALLOW_DEBUG_SIGNING: ${{ vars.ALLOW_DEBUG_SIGNING }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] \
              || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo '未配置齐 4 个签名 Secrets，release 包回退 debug 签名'
-            exit 0
+            if [ "$ALLOW_DEBUG_SIGNING" = "1" ]; then
+              echo '::warning::未配置齐 4 个签名 Secrets，已按 ALLOW_DEBUG_SIGNING=1 用 debug 签名发布'
+              exit 0
+            fi
+            echo '::error::未配置齐 4 个签名 Secrets；debug 签名发布的包可被同签名恶意包替换。'
+            echo '::error::配置 Secrets 后重跑，或设置仓库变量 ALLOW_DEBUG_SIGNING=1 临时放行。'
+            exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/nut-vault-release.jks
           printf 'storeFile=nut-vault-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
