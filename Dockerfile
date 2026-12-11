@@ -2,8 +2,8 @@
 #
 # 构建顺序遵循仓库约定（AGENTS.md §1）：先 admin 前端构建（产物写入
 # server/internal/api/webui），再 go build——只改前端不重建，二进制里仍是旧页面。
-# SQLite 驱动为 modernc.org/sqlite（纯 Go），CGO_ENABLED=0 产出静态二进制，
-# 运行镜像用 alpine 即可，无需 glibc。
+# SQLite 驱动为 modernc.org/sqlite（纯 Go），CGO_ENABLED=0 产出静态服务端二进制；
+# 运行镜像额外安装 FFmpeg，用于视频首帧缩略图。
 #
 # 构建：docker build -t nutvault .
 # 运行：docker run -d -p 8080:8080 -v nutvault-data:/data \
@@ -36,8 +36,9 @@ RUN cd server && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" \
 
 # ---------- 阶段 3：运行镜像 ----------
 FROM alpine:3.21
-# 非 root 运行；/data 卷首次挂载时 Docker 会沿用镜像内目录的属主，故先建目录并授权。
-RUN addgroup -S nutvault && adduser -S -G nutvault nutvault \
+# FFmpeg 负责视频首帧抽帧；非 root 运行，/data 卷首次挂载时沿用镜像内目录属主。
+RUN apk add --no-cache ffmpeg \
+    && addgroup -S nutvault && adduser -S -G nutvault nutvault \
     && mkdir -p /data && chown -R nutvault:nutvault /data
 WORKDIR /app
 COPY --from=build /out/nutvault ./

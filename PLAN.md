@@ -129,7 +129,7 @@ Web 端直连意味着服务端必须支持 CORS。
 | 25 | 元数据存储 | SQLite（`modernc.org/sqlite`，纯 Go 免 CGO） |
 | 26 | 通信协议 | REST（JSON） |
 | 27 | 视频传输 | Range 直出，不转码 |
-| 28 | 缩略图 | 进程内生成（标准库 + `golang.org/x/image`） |
+| 28 | 缩略图 | 图片进程内生成（标准库 + `golang.org/x/image`）；视频用 FFmpeg 抽首帧 |
 
 单文件免部署，支持索引与 SQL 筛选排序，十万级资源仍够。备份即拷贝一个文件。
 
@@ -137,7 +137,7 @@ REST 选它是因为浏览器与移动端都能直连、curl 可调试，且视�
 
 视频原样返回，靠 Range 支持拖动进度。免转码、零额外 CPU；代价是 mkv/avi 等格式能否播放取决于客户端平台能力。
 
-缩略图支持 jpg/png/gif/webp，按需生成后缓存为 JPEG。零外部依赖；视频与 PDF 无法生成，列表回退为类型图标。
+图片缩略图支持 jpg/png/gif/webp，仍在进程内生成；视频使用 FFmpeg 抽取首帧，统一按需缓存为 JPEG。视频抽帧需要额外的 FFmpeg 可执行文件（`NUTVAULT_FFMPEG` 可指定路径），PDF 与生成失败的媒体回退为类型图标。
 
 ### 搜索
 

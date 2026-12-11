@@ -39,15 +39,15 @@ type Server struct {
 // New 创建接口层实例并注册路由。
 func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) *Server {
 	s := &Server{
-		cfg:       cfg,
-		store:     st,
-		auth:      au,
-		thumbs:    thumb.New(filepath.Join(cfg.RuntimeRoot(), config.ThumbsDirName)),
-		version:   version,
-		mux:       http.NewServeMux(),
-		now:       model.Now,
-		freeSpace: diskFree,
-		diskUsage: diskUsage,
+		cfg:          cfg,
+		store:        st,
+		auth:         au,
+		thumbs:       thumb.New(filepath.Join(cfg.RuntimeRoot(), config.ThumbsDirName), cfg.FFmpegPath),
+		version:      version,
+		mux:          http.NewServeMux(),
+		now:          model.Now,
+		freeSpace:    diskFree,
+		diskUsage:    diskUsage,
 		loginLimiter: newLoginLimiter(model.Now),
 	}
 	s.routes()

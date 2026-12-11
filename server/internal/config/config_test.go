@@ -49,6 +49,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.TrashWarnBytes != int64(DefaultTrashWarnMB)<<20 {
 		t.Errorf("TrashWarnBytes = %d, 期望 %d", cfg.TrashWarnBytes, int64(DefaultTrashWarnMB)<<20)
 	}
+	if cfg.FFmpegPath != DefaultFFmpegPath {
+		t.Errorf("FFmpegPath = %q, 期望 %q", cfg.FFmpegPath, DefaultFFmpegPath)
+	}
 	if !cfg.JWTSecretGenerated {
 		t.Error("未配置密钥时 JWTSecretGenerated 应为 true")
 	}
@@ -64,6 +67,7 @@ func TestLoadOverrides(t *testing.T) {
 		"NUTVAULT_DB":            "/var/lib/nutvault/meta.db",
 		"NUTVAULT_MAX_UPLOAD_MB": "512",
 		"NUTVAULT_TRASH_WARN_MB": "1024",
+		"NUTVAULT_FFMPEG":        "/opt/ffmpeg/bin/ffmpeg",
 		"NUTVAULT_JWT_SECRET":    "fixed-secret",
 	}))
 	if err != nil {
@@ -84,6 +88,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.TrashWarnBytes != 1024<<20 {
 		t.Errorf("TrashWarnBytes = %d, 期望 %d", cfg.TrashWarnBytes, int64(1024<<20))
+	}
+	if cfg.FFmpegPath != "/opt/ffmpeg/bin/ffmpeg" {
+		t.Errorf("FFmpegPath = %q, 期望 /opt/ffmpeg/bin/ffmpeg", cfg.FFmpegPath)
 	}
 	if cfg.JWTSecret != "fixed-secret" {
 		t.Errorf("JWTSecret = %q, 期望 fixed-secret", cfg.JWTSecret)

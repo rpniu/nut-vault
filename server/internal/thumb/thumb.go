@@ -1,10 +1,11 @@
 // Package thumb 按需生成缩略图并缓存到磁盘（决策 28）。
 //
-// 缩略图在进程内生成，只依赖标准库与 golang.org/x/image，输出统一为 JPEG。
-// 视频与 PDF 无法生成缩略图，列表回退为类型图标。
+// 图片在进程内解码，视频通过 FFmpeg 抽取首帧，输出统一为 JPEG。
+// PDF 与生成失败的媒体回退为类型图标。
 package thumb
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -23,6 +25,8 @@ import (
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/webp"
+
+	"nutvault/internal/model"
 )
 
 // 宽度约束（契约「缩略图」一节）。
@@ -46,11 +50,17 @@ const (
 // jpegQuality 是输出 JPEG 的质量。
 const jpegQuality = 85
 
+// videoTimeout 限制单次视频抽帧耗时，避免异常输入让外部进程长期占用资源。
+const videoTimeout = 15 * time.Second
+
 var (
 	// ErrUnsupported 表示该资源不支持缩略图。
 	ErrUnsupported = errors.New("该资源不支持缩略图")
 	// ErrTooLarge 表示源图尺寸超出上限，不生成缩略图。
 	ErrTooLarge = errors.New("图片尺寸超出上限")
+
+	// commandContext 供测试替换为受控辅助进程，生产环境始终使用 exec.CommandContext。
+	commandContext = exec.CommandContext
 )
 
 // supportedExt 是支持缩略图的扩展名，SVG 需要渲染引擎故不在其中。
@@ -64,12 +74,18 @@ var supportedExt = map[string]bool{
 
 // Generator 负责生成与缓存缩略图。
 type Generator struct {
-	dir string
+	dir        string
+	ffmpegPath string
 }
 
 // New 创建缩略图生成器，dir 为缓存目录。
-func New(dir string) *Generator {
-	return &Generator{dir: dir}
+// ffmpegPath 省略或为空时从 PATH 查找 ffmpeg。
+func New(dir string, ffmpegPath ...string) *Generator {
+	executable := "ffmpeg"
+	if len(ffmpegPath) > 0 && ffmpegPath[0] != "" {
+		executable = ffmpegPath[0]
+	}
+	return &Generator{dir: dir, ffmpegPath: executable}
 }
 
 // Dir 返回缓存目录。
@@ -78,8 +94,9 @@ func (g *Generator) Dir() string {
 }
 
 // Supported 判断文件名是否支持缩略图，扩展名大小写不敏感。
+// 视频格式与 model.KindOf 共用同一份归类表，避免列表类别和缩略图能力不一致。
 func Supported(name string) bool {
-	return supportedExt[strings.ToLower(path.Ext(name))]
+	return supportedExt[strings.ToLower(path.Ext(name))] || model.KindOf(name) == model.KindVideo
 }
 
 // ClampWidth 把请求宽度收敛到 MinWidth~MaxWidth；非正数返回 DefaultWidth。
@@ -103,8 +120,8 @@ func (g *Generator) Path(id string, width int) string {
 
 // UnsupportedPath 返回指定宽度的不支持标记路径。
 //
-// 标记用于负缓存：解码失败或尺寸超限的源图会被反复请求，每次都重新整图解码，
-// 标记命中后接口直接返回 404。标记随 removeThumbs 一并清理。
+// 标记用于负缓存：坏图、超大图或无法抽帧的视频会被反复请求，命中后接口直接返回 404。
+// 标记随 removeThumbs 一并清理；FFmpeg 不可用或超时不写标记，避免环境修复后仍被缓存拦截。
 func (g *Generator) UnsupportedPath(id string, width int) string {
 	return g.Path(id, width) + ".unsupported"
 }
@@ -117,13 +134,24 @@ func (g *Generator) markUnsupported(id string, width int) {
 	_ = os.WriteFile(g.UnsupportedPath(id, width), nil, 0o640)
 }
 
-// Generate 生成缩略图并写入缓存。
-//
-// 目标宽度不大于原图宽度时按原尺寸输出，只缩小不放大。解码前先用头部信息预检尺寸，
-// 超限直接返回 ErrTooLarge 并写入不支持标记。写入先落临时文件再改名，并发请求不会
-// 读到半截文件；临时文件名带随机后缀，两个并发请求也不会互相截断。
+// Generate 生成缩略图并写入缓存，使用后台上下文。
 func (g *Generator) Generate(id, srcPath string, width int) error {
-	if !Supported(srcPath) {
+	return g.GenerateContext(context.Background(), id, srcPath, width)
+}
+
+// GenerateContext 按资源类型选择图片解码或视频抽帧；请求取消会终止在途的 FFmpeg。
+func (g *Generator) GenerateContext(ctx context.Context, id, srcPath string, width int) error {
+	if model.KindOf(srcPath) == model.KindVideo {
+		return g.generateVideo(ctx, id, srcPath, width)
+	}
+	return g.generateImage(id, srcPath, width)
+}
+
+// generateImage 在进程内解码图片。目标宽度不大于原图宽度时按原尺寸输出，只缩小不放大。
+// 解码前先用头部信息预检尺寸，超限直接返回 ErrTooLarge 并写入不支持标记。
+// 图片与视频都先写随机后缀的临时文件再改名，并发请求不会读到半截缓存。
+func (g *Generator) generateImage(id, srcPath string, width int) error {
+	if !supportedExt[strings.ToLower(path.Ext(srcPath))] {
 		return ErrUnsupported
 	}
 
@@ -191,6 +219,70 @@ func (g *Generator) Generate(id, srcPath string, width int) error {
 	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		os.Remove(tmpPath)
+		return fmt.Errorf("保存缩略图失败: %w", err)
+	}
+	return nil
+}
+
+// generateVideo 用 FFmpeg 抽取首个视频流的首帧，按指定宽度等比缩小且不放大。
+// 进程退出表示输入无法抽帧，可以负缓存；启动失败与超时属于环境问题，必须允许后续重试。
+func (g *Generator) generateVideo(ctx context.Context, id, srcPath string, width int) error {
+	if _, err := os.Stat(srcPath); err != nil {
+		return fmt.Errorf("打开源视频失败: %w", err)
+	}
+	if err := os.MkdirAll(g.dir, 0o750); err != nil {
+		return fmt.Errorf("创建缓存目录失败: %w", err)
+	}
+
+	finalPath := g.Path(id, width)
+	tmpPath := finalPath + "." + randomSuffix() + ".tmp"
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	ctx, cancel := context.WithTimeout(ctx, videoTimeout)
+	defer cancel()
+	args := []string{
+		"-hide_banner",
+		"-loglevel", "error",
+		"-nostdin",
+		"-y",
+		"-i", srcPath,
+		"-map", "0:v:0",
+		"-frames:v", "1",
+		"-vf", fmt.Sprintf("scale=w='min(iw,%d)':h=-2", width),
+		"-c:v", "mjpeg",
+		"-q:v", "2",
+		"-f", "image2",
+		tmpPath,
+	}
+	_, err := commandContext(ctx, g.ffmpegPath, args...).Output()
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("视频抽帧已取消: %w", ctxErr)
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			g.markUnsupported(id, width)
+			detail := strings.TrimSpace(string(exitErr.Stderr))
+			if detail == "" {
+				return fmt.Errorf("%w: FFmpeg 未能抽取视频首帧", ErrUnsupported)
+			}
+			return fmt.Errorf("%w: FFmpeg 未能抽取视频首帧: %s", ErrUnsupported, detail)
+		}
+		return fmt.Errorf("启动 FFmpeg 失败: %w", err)
+	}
+
+	info, err := os.Stat(tmpPath)
+	if err != nil {
+		return fmt.Errorf("读取视频缩略图失败: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return fmt.Errorf("FFmpeg 未生成有效视频缩略图")
+	}
+	// 外部进程按自身 umask 建文件，落缓存前统一收紧到与图片缩略图相同的权限。
+	if err := os.Chmod(tmpPath, 0o640); err != nil {
+		return fmt.Errorf("设置视频缩略图权限失败: %w", err)
+	}
+	if err := os.Rename(tmpPath, finalPath); err != nil {
 		return fmt.Errorf("保存缩略图失败: %w", err)
 	}
 	return nil

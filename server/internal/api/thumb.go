@@ -44,15 +44,15 @@ func (s *Server) handleResourceThumb(w http.ResponseWriter, r *http.Request) {
 
 	cachePath := s.thumbs.Path(res.ID, width)
 	if _, err := os.Stat(cachePath); err != nil {
-		// 不支持标记命中时直接返回，不再重复解码同一张坏图或超大图。
+		// 不支持标记命中时直接返回，不再重复解码同一张坏图或抽取同一个坏视频。
 		if _, err := os.Stat(s.thumbs.UnsupportedPath(res.ID, width)); err == nil {
 			writeError(w, http.StatusNotFound, "该资源不支持缩略图")
 			return
 		}
-		if err := s.thumbs.Generate(res.ID, s.absPath(res.Path), width); err != nil {
+		if err := s.thumbs.GenerateContext(r.Context(), res.ID, s.absPath(res.Path), width); err != nil {
 			switch {
 			case errors.Is(err, thumb.ErrUnsupported), errors.Is(err, thumb.ErrTooLarge):
-				// 尺寸超限与解码失败都按不支持处理，客户端回退为类型图标。
+				// 尺寸超限、解码或抽帧失败都按不支持处理，客户端回退为类型图标。
 				writeError(w, http.StatusNotFound, "该资源不支持缩略图")
 			case errors.Is(err, os.ErrNotExist):
 				writeError(w, http.StatusNotFound, "资源文件不存在")

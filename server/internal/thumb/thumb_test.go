@@ -1,6 +1,7 @@
 package thumb
 
 import (
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -8,7 +9,9 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,14 +66,17 @@ func decodeSize(t *testing.T, path string) (int, int) {
 }
 
 func TestSupported(t *testing.T) {
-	supported := []string{"a.jpg", "a.JPEG", "a.png", "a.PNG", "a.gif", "a.webp", "a.WebP"}
+	supported := []string{
+		"a.jpg", "a.JPEG", "a.png", "a.PNG", "a.gif", "a.webp", "a.WebP",
+		"a.mp4", "a.MKV", "a.avi", "a.mov", "a.wmv", "a.flv", "a.webm", "a.m4v", "a.mpg", "a.mpeg", "a.ts",
+	}
 	for _, name := range supported {
 		if !Supported(name) {
 			t.Errorf("Supported(%q) = false, 期望 true", name)
 		}
 	}
 
-	unsupported := []string{"a.svg", "a.pdf", "a.mp4", "a.zip", "a.txt", "noext", ""}
+	unsupported := []string{"a.svg", "a.pdf", "a.zip", "a.txt", "noext", ""}
 	for _, name := range unsupported {
 		if Supported(name) {
 			t.Errorf("Supported(%q) = true, 期望 false", name)
@@ -126,6 +132,122 @@ func TestGenerateNoUpscale(t *testing.T) {
 	w, h := decodeSize(t, gen.Path("small", 512))
 	if w != 100 || h != 50 {
 		t.Errorf("尺寸 = %dx%d, 期望保持 100x50", w, h)
+	}
+}
+
+// useFakeFFmpeg 把外部抽帧进程替换为当前测试二进制的辅助进程，避免测试依赖本机 FFmpeg。
+func useFakeFFmpeg(t *testing.T) {
+	t.Helper()
+	original := commandContext
+	commandContext = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		helperArgs := []string{"-test.run=^TestFFmpegHelperProcess$", "--", name}
+		helperArgs = append(helperArgs, args...)
+		cmd := exec.CommandContext(ctx, os.Args[0], helperArgs...)
+		cmd.Env = append(os.Environ(), "NUTVAULT_FFMPEG_HELPER=1")
+		return cmd
+	}
+	t.Cleanup(func() { commandContext = original })
+}
+
+// TestFFmpegHelperProcess 在子进程中模拟 FFmpeg；正常测试进程执行时直接返回。
+func TestFFmpegHelperProcess(t *testing.T) {
+	if os.Getenv("NUTVAULT_FFMPEG_HELPER") != "1" {
+		return
+	}
+	if capture := os.Getenv("NUTVAULT_FFMPEG_ARGS"); capture != "" {
+		if err := os.WriteFile(capture, []byte(strings.Join(os.Args, "\n")), 0o600); err != nil {
+			os.Exit(2)
+		}
+	}
+	if os.Getenv("NUTVAULT_FFMPEG_FAIL") == "1" {
+		os.Exit(1)
+	}
+
+	output := os.Args[len(os.Args)-1]
+	file, err := os.Create(output)
+	if err != nil {
+		os.Exit(2)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	if err := jpeg.Encode(file, img, nil); err != nil {
+		_ = file.Close()
+		os.Exit(2)
+	}
+	if err := file.Close(); err != nil {
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
+func TestGenerateVideo(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "clip.MP4")
+	if err := os.WriteFile(src, []byte("fake video"), 0o600); err != nil {
+		t.Fatalf("写入测试视频失败: %v", err)
+	}
+	useFakeFFmpeg(t)
+	capture := filepath.Join(dir, "ffmpeg-args.txt")
+	t.Setenv("NUTVAULT_FFMPEG_ARGS", capture)
+
+	gen := New(filepath.Join(dir, "thumbs"), "fake-ffmpeg")
+	if err := gen.Generate("video", src, 200); err != nil {
+		t.Fatalf("生成视频缩略图失败: %v", err)
+	}
+	w, h := decodeSize(t, gen.Path("video", 200))
+	if w != 200 || h != 100 {
+		t.Errorf("视频缩略图尺寸 = %dx%d, 期望 200x100", w, h)
+	}
+
+	data, err := os.ReadFile(capture)
+	if err != nil {
+		t.Fatalf("读取 FFmpeg 参数失败: %v", err)
+	}
+	args := string(data)
+	for _, want := range []string{
+		"fake-ffmpeg",
+		"-i\n" + src,
+		"-map\n0:v:0",
+		"-frames:v\n1",
+		"scale=w='min(iw,200)':h=-2",
+		"-c:v\nmjpeg",
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("FFmpeg 参数缺少 %q，实际参数：\n%s", want, args)
+		}
+	}
+}
+
+func TestGenerateVideoFailure(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "broken.mp4")
+	if err := os.WriteFile(src, []byte("not a video"), 0o600); err != nil {
+		t.Fatalf("写入损坏视频失败: %v", err)
+	}
+	useFakeFFmpeg(t)
+	t.Setenv("NUTVAULT_FFMPEG_FAIL", "1")
+
+	gen := New(filepath.Join(dir, "thumbs"), "fake-ffmpeg")
+	if err := gen.Generate("broken", src, 256); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("损坏视频错误 = %v, 期望 ErrUnsupported", err)
+	}
+	if _, err := os.Stat(gen.UnsupportedPath("broken", 256)); err != nil {
+		t.Errorf("损坏视频未写入不支持标记: %v", err)
+	}
+}
+
+func TestGenerateVideoUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(src, []byte("fake video"), 0o600); err != nil {
+		t.Fatalf("写入测试视频失败: %v", err)
+	}
+
+	gen := New(filepath.Join(dir, "thumbs"), filepath.Join(dir, "missing-ffmpeg"))
+	if err := gen.Generate("video", src, 256); err == nil || errors.Is(err, ErrUnsupported) {
+		t.Fatalf("FFmpeg 缺失错误 = %v, 期望可重试的环境错误", err)
+	}
+	if _, err := os.Stat(gen.UnsupportedPath("video", 256)); !os.IsNotExist(err) {
+		t.Errorf("FFmpeg 缺失不应写入不支持标记, err = %v", err)
 	}
 }
 

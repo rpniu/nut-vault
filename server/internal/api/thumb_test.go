@@ -77,6 +77,43 @@ func TestResourceThumb(t *testing.T) {
 	}
 }
 
+// TestResourceVideoThumb 覆盖视频缓存输出；真实外部进程抽帧由 internal/thumb 的辅助进程测试覆盖。
+func TestResourceVideoThumb(t *testing.T) {
+	srv, au, _ := newTestServer(t)
+	access, _ := loginAs(t, srv, au, "alice", "secret123", "user")
+
+	file := seedFile(t, srv, "/clip.mp4", "fake video")
+	cachePath := srv.thumbs.Path(file.ID, thumb.DefaultWidth)
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o750); err != nil {
+		t.Fatalf("创建缩略图缓存目录失败: %v", err)
+	}
+	cache, err := os.Create(cachePath)
+	if err != nil {
+		t.Fatalf("创建视频缩略图缓存失败: %v", err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, thumb.DefaultWidth, 128))
+	img.Set(0, 0, color.RGBA{R: 20, G: 40, B: 60, A: 255})
+	if err := jpeg.Encode(cache, img, nil); err != nil {
+		_ = cache.Close()
+		t.Fatalf("编码视频缩略图缓存失败: %v", err)
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("关闭视频缩略图缓存失败: %v", err)
+	}
+
+	rec := getFile(t, srv, "/api/resources/"+file.ID+"/thumb", access, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("视频缩略图状态码 = %d, 期望 200, 响应: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "image/jpeg" {
+		t.Errorf("Content-Type = %q, 期望 image/jpeg", got)
+	}
+	w, h := jpegSize(t, rec)
+	if w != thumb.DefaultWidth || h != 128 {
+		t.Errorf("视频缩略图尺寸 = %dx%d, 期望 256x128", w, h)
+	}
+}
+
 func TestResourceThumbWidthClamp(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	access, _ := loginAs(t, srv, au, "alice", "secret123", "user")
@@ -161,11 +198,10 @@ func TestResourceThumbUnsupported(t *testing.T) {
 
 	text := seedFile(t, srv, "/notes.txt", "x")
 	svg := seedFile(t, srv, "/icon.svg", "<svg></svg>")
-	video := seedFile(t, srv, "/clip.mp4", "x")
 	pdf := seedFile(t, srv, "/doc.pdf", "x")
 	dir := seedDir(t, srv, "/素材")
 
-	for _, id := range []string{text.ID, svg.ID, video.ID, pdf.ID, dir.ID} {
+	for _, id := range []string{text.ID, svg.ID, pdf.ID, dir.ID} {
 		rec := getFile(t, srv, "/api/resources/"+id+"/thumb", access, nil)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("资源 %s 状态码 = %d, 期望 404", id, rec.Code)

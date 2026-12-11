@@ -26,6 +26,8 @@ const (
 	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB（决策 43）
 	// DefaultTrashWarnMB 是回收站占用告警阈值（决策 45），默认 5 GB。
 	DefaultTrashWarnMB = 5120
+	// DefaultFFmpegPath 从 PATH 查找 FFmpeg；可用 NUTVAULT_FFMPEG 指定绝对路径。
+	DefaultFFmpegPath = "ffmpeg"
 )
 
 // 数据根下的三个子目录名。
@@ -74,6 +76,8 @@ type Config struct {
 	MaxUploadBytes int64
 	// TrashWarnBytes 是回收站占用告警阈值，单位字节；超过后在管理页顶部告警。
 	TrashWarnBytes int64
+	// FFmpegPath 是视频抽帧使用的 FFmpeg 可执行文件，默认从 PATH 查找。
+	FFmpegPath string
 	// JWTSecret 是 access token 的签名密钥。
 	JWTSecret string
 	// JWTSecretGenerated 标记密钥由进程随机生成，即未配置 NUTVAULT_JWT_SECRET。
@@ -260,6 +264,11 @@ func load(lookup func(string) (string, bool)) (*Config, error) {
 		trashWarnMB = n
 	}
 	cfg.TrashWarnBytes = trashWarnMB << 20
+
+	cfg.FFmpegPath = DefaultFFmpegPath
+	if v := get(lookup, "NUTVAULT_FFMPEG"); v != "" {
+		cfg.FFmpegPath = v
+	}
 
 	if v := get(lookup, "NUTVAULT_JWT_SECRET"); v != "" {
 		cfg.JWTSecret = v

@@ -107,9 +107,9 @@
 
 - [x] **T2-2 缩略图**
   - [x] `internal/thumb`：按需生成 JPEG 并缓存到 `.thumbs/`，宽度收敛 32~1024
-  - [x] 支持 jpg/png/gif/webp；视频与 PDF 回退类型图标
+  - [x] 支持 jpg/png/gif/webp；视频通过 FFmpeg 抽首帧，PDF 回退类型图标
   - [x] 生命周期同步清理
-  - [x] 验收：生成与缓存命中、宽度收敛、非图片 404、删除时清理
+  - [x] 验收：图片与视频生成、缓存命中、宽度收敛、不支持类型 404、删除时清理
   - 契约：`GET /api/resources/{id}/thumb`
   - 依赖决策：28、50
 

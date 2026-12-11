@@ -62,7 +62,7 @@ class ResourceListView extends StatelessWidget {
   }
 }
 
-/// 网格视图，图片显示服务端缩略图（决策 54）。
+/// 网格视图，图片与视频显示服务端缩略图（决策 28、54）。
 class ResourceGridView extends StatelessWidget {
   const ResourceGridView({
     super.key,
@@ -140,8 +140,9 @@ class ResourceGridView extends StatelessWidget {
 
   Widget _preview(BuildContext context, Resource item) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool hasThumbnail = item.kind == 'image' || item.kind == 'video';
 
-    if (item.isDir || item.kind != 'image' || item.encrypted) {
+    if (item.isDir || !hasThumbnail || item.encrypted) {
       return Container(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
         alignment: Alignment.center,
@@ -153,15 +154,36 @@ class ResourceGridView extends StatelessWidget {
       );
     }
 
-    return Image.network(
+    final Widget thumbnail = Image.network(
       thumbnailUrl(item.id),
       headers: imageHeaders,
       fit: BoxFit.cover,
       errorBuilder: (BuildContext context, Object error, StackTrace? stack) => Container(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
         alignment: Alignment.center,
-        child: Icon(Icons.broken_image_outlined, color: scheme.onSurfaceVariant),
+        child: Icon(
+          item.kind == 'video' ? Icons.movie_outlined : Icons.broken_image_outlined,
+          color: scheme.onSurfaceVariant,
+        ),
       ),
+    );
+    if (item.kind == 'image') return thumbnail;
+
+    // 视频与图片共用服务端 JPEG 缩略图，播放标识用于区分可播放资源。
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        thumbnail,
+        const Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+            child: Padding(
+              padding: EdgeInsets.all(8),
+              child: Icon(Icons.play_arrow, color: Colors.white, size: 28),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

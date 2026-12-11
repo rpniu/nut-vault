@@ -468,12 +468,18 @@ logo #素材 :pdf    三者同时满足（AND）
 ### `GET /api/resources/{id}/thumb?w=256`
 
 按需生成并缓存 JPEG（决策 28）。宽度收敛到 32~1024，只缩小不放大。
+支持 jpg/png/gif/webp 图片，以及 `model.KindOf` 归类为 video 的 mp4/mkv/avi/mov/wmv/flv/webm/m4v/mpg/mpeg/ts 文件。
 
 源图单边超过 8192 像素或总像素超过 64 MP 时不生成缩略图，按「不支持」返回 404；
 解码失败的源图会写入不支持标记，同一资源的后续请求不再重复解码。
 
+视频使用 FFmpeg 抽取首个视频流的首帧，单次抽帧最多执行 15 秒；FFmpeg 路径由
+`NUTVAULT_FFMPEG` 配置，默认从 `PATH` 查找 `ffmpeg`。损坏或无视频流的文件按「不支持」处理并
+写入不支持标记；FFmpeg 不可用或执行超时属于服务端错误，不写不支持标记，修复环境后可直接重试。
+
 **响应 200** — `image/jpeg`，`Cache-Control: private, max-age=604800, immutable`
-**响应 404** — `{"error": "该资源不支持缩略图"}`（非图片、SVG、尺寸超限或解码失败）
+**响应 404** — `{"error": "该资源不支持缩略图"}`（非图片/视频、SVG、尺寸超限、解码或抽帧失败）
+**响应 500** — FFmpeg 不可用、抽帧超时或其他服务端处理失败
 
 ---
 

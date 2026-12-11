@@ -6,6 +6,7 @@ import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/pages/browser_page.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
+import 'package:nutvault/widgets/resource_views.dart';
 
 import 'support/mock_api.dart';
 
@@ -122,6 +123,40 @@ void main() {
     await tester.pump();
 
     expect(find.byType(GridView), findsOneWidget);
+  });
+
+  testWidgets('视频网格显示服务端缩略图与播放标识', (WidgetTester tester) async {
+    final ScrollController controller = ScrollController();
+    addTearDown(controller.dispose);
+    const Resource video = Resource(
+      id: 'video-1',
+      type: 'file',
+      name: 'clip.mp4',
+      path: '/clip.mp4',
+      parentPath: '/',
+      kind: 'video',
+      size: 100,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ResourceGridView(
+            items: const <Resource>[video],
+            controller: controller,
+            thumbnailUrl: (String id) => 'https://example.test/api/resources/$id/thumb?w=256',
+            imageHeaders: const <String, String>{'Authorization': 'Bearer token'},
+            onOpenDir: (Resource resource) {},
+          ),
+        ),
+      ),
+    );
+
+    final Image image = tester.widget<Image>(find.byType(Image));
+    final NetworkImage provider = image.image as NetworkImage;
+    expect(provider.url, 'https://example.test/api/resources/video-1/thumb?w=256');
+    expect(provider.headers, <String, String>{'Authorization': 'Bearer token'});
+    expect(find.byIcon(Icons.play_arrow), findsOneWidget);
   });
 
   testWidgets('切换排序字段会按新参数重新请求', (WidgetTester tester) async {
