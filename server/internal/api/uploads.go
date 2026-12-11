@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nutvault/internal/config"
@@ -34,6 +35,8 @@ const (
 	maxIndexedContentBytes = 1 << 20
 	// maxRenameAttempts 是自动改名时尝试的最大序号。
 	maxRenameAttempts = 1000
+	// maxReserveAttempts 是独占目标文件名时的重试次数，每次重试都会重新按磁盘现状取候选名。
+	maxReserveAttempts = 3
 )
 
 // 同名冲突处理方式（决策 11）。
@@ -47,6 +50,40 @@ const (
 	statusActive  = "active"
 	statusPending = "pending"
 )
+
+// uploadLocks 按 upload_id 串行化会话操作。
+//
+// complete 的合并、落盘与入库没有跨请求的事务可依赖，临时文件名固定时两个并发
+// complete 会互相截断同一 merged.tmp，甚至 A 已入库后 B 仍持有同一 inode 继续写入，
+// 把登记后的文件写坏。会话级互斥是最直接的防线：同一会话的操作串行执行，不同会话
+// 互不影响。锁只在进程内存中，多实例部署时每个实例各自持有，互不冲突。
+var uploadLocks = struct {
+	sync.Mutex
+	m map[string]*sync.Mutex
+}{m: map[string]*sync.Mutex{}}
+
+// lockUpload 锁定指定会话并返回解锁函数。
+func lockUpload(uploadID string) func() {
+	uploadLocks.Lock()
+	mu, ok := uploadLocks.m[uploadID]
+	if !ok {
+		mu = &sync.Mutex{}
+		uploadLocks.m[uploadID] = mu
+	}
+	uploadLocks.Unlock()
+
+	mu.Lock()
+	return func() {
+		mu.Unlock()
+		// 解锁后回收条目，映射不随会话数量无限增长；竞态下另一请求可能刚取到
+		// 同一把锁并正在等待，删除条目不影响它持锁，之后的新请求会重新建条目。
+		uploadLocks.Lock()
+		if running, ok := uploadLocks.m[uploadID]; ok && running == mu {
+			delete(uploadLocks.m, uploadID)
+		}
+		uploadLocks.Unlock()
+	}
+}
 
 // hashPattern 校验客户端提交的内容哈希格式。
 var hashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -228,7 +265,9 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
-	tmpPath := filepath.Join(dir, fmt.Sprintf("%d.part", index))
+	// 临时文件名带随机后缀：同一序号并发重传时各自写独立文件，改名后只留完整分片。
+	// 固定名时两个写者会互相截断同一文件，合并阶段读到的是交错内容。
+	tmpPath := filepath.Join(dir, fmt.Sprintf("%d-%s.part", index, randomHex(8)))
 	finalPath := filepath.Join(dir, fmt.Sprintf("%d.chunk", index))
 
 	file, err := os.Create(tmpPath)
@@ -310,7 +349,14 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sess, err := s.ownedSession(r.Context(), r.PathValue("upload_id"))
+	// 会话级互斥：合并、落盘与入库之间没有跨请求的事务可依赖，同一会话并发 complete 会
+	// 互相截断同一合并文件，甚至把已入库的文件写坏。会话在锁内重新读取：前一个请求已完成
+	// 并清理会话时，后一个请求得到 404，不会重复落盘。
+	uploadID := r.PathValue("upload_id")
+	unlock := lockUpload(uploadID)
+	defer unlock()
+
+	sess, err := s.ownedSession(r.Context(), uploadID)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -321,7 +367,7 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mergedPath := filepath.Join(s.uploadDir(sess.UploadID), "merged.tmp")
+	mergedPath := filepath.Join(s.uploadDir(sess.UploadID), fmt.Sprintf("merged-%s.tmp", randomHex(8)))
 	hash, err := s.mergeChunks(sess, mergedPath)
 	if err != nil {
 		writeAPIError(w, err)
@@ -357,9 +403,9 @@ func (s *Server) handleCompleteUpload(w http.ResponseWriter, r *http.Request) {
 	s.completeAsPending(w, r.Context(), sess, mergedPath, hash, id)
 }
 
-// completeAsActive 管理员上传：直接落盘到正式目录并入库。
+// completeAsActive 管理员上传：独占目标文件名后落盘到正式目录并入库。
 func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, sess *store.UploadSession, mergedPath, hash string, id identity) {
-	targetPath, err := s.resolveTargetPath(ctx, sess)
+	targetPath, absTarget, err := s.reserveTarget(ctx, sess)
 	if err != nil {
 		os.Remove(mergedPath)
 		s.auditError(ctx, id, store.ActionResourceCreate, sess.TargetPath+"/"+sess.Filename, err.Error())
@@ -367,15 +413,10 @@ func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, se
 		return
 	}
 
-	absTarget := s.absPath(targetPath)
-	if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
-		os.Remove(mergedPath)
-		log.Printf("创建目标目录失败: %v", err)
-		writeError(w, http.StatusInternalServerError, msgInternal)
-		return
-	}
+	// 改名覆盖的是本次请求自己占位的空文件，不存在覆盖他人文件的可能。
 	if err := os.Rename(mergedPath, absTarget); err != nil {
 		os.Remove(mergedPath)
+		os.Remove(absTarget)
 		if isDiskFull(err) {
 			writeError(w, http.StatusInsufficientStorage, "磁盘空间不足")
 			return
@@ -387,7 +428,8 @@ func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, se
 
 	resource, err := s.registerFile(ctx, targetPath, hash)
 	if err != nil {
-		// 入库失败时删除刚落盘的文件，避免磁盘与记录不一致。
+		// 入库失败时删除本次落盘的文件。占位保证该文件名只属于本次请求，
+		// 不会像原来那样误删并发请求刚落盘的文件。
 		os.Remove(absTarget)
 		s.auditError(ctx, id, store.ActionResourceCreate, targetPath, err.Error())
 		writeAPIError(w, err)
@@ -464,7 +506,12 @@ func (s *Server) completeAsPending(w http.ResponseWriter, ctx context.Context, s
 
 // handleCancelUpload 取消上传并清理已传分片。
 func (s *Server) handleCancelUpload(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.ownedSession(r.Context(), r.PathValue("upload_id"))
+	// 与 complete 共用会话锁：避免取消请求删掉正在合并或落盘的会话目录。
+	uploadID := r.PathValue("upload_id")
+	unlock := lockUpload(uploadID)
+	defer unlock()
+
+	sess, err := s.ownedSession(r.Context(), uploadID)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -484,17 +531,29 @@ func (s *Server) CleanupExpiredUploads(ctx context.Context) (int, error) {
 
 	cleaned := 0
 	for _, uploadID := range ids {
-		if err := os.RemoveAll(s.uploadDir(uploadID)); err != nil {
-			log.Printf("清理过期上传目录失败 %s: %v", uploadID, err)
-			continue
+		if s.cleanupUploadSession(ctx, uploadID) {
+			cleaned++
 		}
-		if err := s.store.DeleteUploadSession(ctx, uploadID); err != nil {
-			log.Printf("删除过期上传会话失败 %s: %v", uploadID, err)
-			continue
-		}
-		cleaned++
 	}
 	return cleaned, nil
+}
+
+// cleanupUploadSession 在会话锁内清理过期会话，返回是否成功。
+//
+// 与 complete 共用同一把锁，避免清理任务删掉正在合并或落盘的会话目录。
+func (s *Server) cleanupUploadSession(ctx context.Context, uploadID string) bool {
+	unlock := lockUpload(uploadID)
+	defer unlock()
+
+	if err := os.RemoveAll(s.uploadDir(uploadID)); err != nil {
+		log.Printf("清理过期上传目录失败 %s: %v", uploadID, err)
+		return false
+	}
+	if err := s.store.DeleteUploadSession(ctx, uploadID); err != nil {
+		log.Printf("删除过期上传会话失败 %s: %v", uploadID, err)
+		return false
+	}
+	return true
 }
 
 // ownedSession 读取未过期的会话，并校验操作者权限。
@@ -620,6 +679,48 @@ func (s *Server) resolveTargetPath(ctx context.Context, sess *store.UploadSessio
 		}
 	}
 	return "", conflict("无法生成不冲突的文件名")
+}
+
+// reserveTarget 按冲突策略选定目标路径，并以 O_EXCL 独占该文件名，返回相对路径与绝对路径。
+//
+// 独占是防并发同名上传的关键：先查后改名（查库 + Lstat → os.Rename）存在窗口期，Unix 上
+// rename 会原子覆盖已存在的目标，后到的请求会把先到者刚落盘的文件替换掉，随后入库撞唯一
+// 索引失败并删除该文件，导致先到者的记录指向不存在的文件。O_EXCL 保证同一文件名只有一方
+// 拿到，另一方在占位处失败并按策略改用下一个候选名。
+//
+// 进程在占位与改名之间崩溃会留下一个空文件，由一致性扫描回收。
+func (s *Server) reserveTarget(ctx context.Context, sess *store.UploadSession) (string, string, error) {
+	for attempt := 0; attempt < maxReserveAttempts; attempt++ {
+		relPath, err := s.resolveTargetPath(ctx, sess)
+		if err != nil {
+			return "", "", err
+		}
+		absPath := s.absPath(relPath)
+		if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+			log.Printf("创建目标目录失败: %v", err)
+			return "", "", internalError("创建目标目录失败")
+		}
+
+		file, err := os.OpenFile(absPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			file.Close()
+			return relPath, absPath, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			if isDiskFull(err) {
+				return "", "", &apiError{code: http.StatusInsufficientStorage, msg: "磁盘空间不足"}
+			}
+			log.Printf("占位目标文件失败: %v", err)
+			return "", "", internalError("落盘失败")
+		}
+
+		// 目标名在检查之后被并发请求占用：reject 策略直接冲突；rename 策略由下一轮
+		// resolveTargetPath 依据磁盘现状取下一个序号。
+		if sess.OnConflict == conflictReject {
+			return "", "", conflict("目标位置已有同名资源")
+		}
+	}
+	return "", "", conflict("无法生成不冲突的文件名")
 }
 
 // pathTaken 判断路径是否已被库中记录或磁盘文件占用。
