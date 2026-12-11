@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +11,8 @@ import '../models/upload_task.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
+import '../services/folder_transfer.dart';
+import '../services/local_directory.dart';
 import '../services/providers.dart';
 import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
@@ -126,6 +131,128 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     ref.invalidate(directoryChildrenProvider);
   }
 
+  /// 选择本地文件夹上传，保留子目录结构。
+  Future<void> _pickFolderAndUpload() async {
+    if (!supportsDirectoryTransfer) {
+      _notify('当前平台不支持选择文件夹');
+      return;
+    }
+
+    final UploadDirectory? source;
+    try {
+      source = await pickUploadDirectory();
+    } on UnsupportedError catch (err) {
+      _notify('$err');
+      return;
+    }
+    if (source == null || !mounted) return;
+
+    try {
+      final FolderUploadResult result = await uploadFolder(
+        api: ref.read(apiServiceProvider),
+        queue: ref.read(uploadQueueProvider.notifier),
+        source: source,
+        basePath: ref.read(currentPathProvider),
+      );
+      if (!mounted) return;
+      if (result.queued == 0) {
+        _notify('所选文件夹内没有可上传的文件');
+        return;
+      }
+      await _openUploadPanel();
+    } on ApiException catch (err) {
+      if (mounted) _notify(err.message);
+    } on Object catch (err) {
+      if (mounted) _notify('上传文件夹失败：$err');
+    }
+  }
+
+  /// 把当前目录整棵下载到用户指定的本地目录。
+  Future<void> _downloadCurrentDirectory() async {
+    if (!supportsDirectoryTransfer) {
+      _notify('当前平台不支持选择保存目录');
+      return;
+    }
+
+    final DownloadDirectory? target;
+    try {
+      target = await pickDownloadDirectory();
+    } on UnsupportedError catch (err) {
+      _notify('$err');
+      return;
+    }
+    if (target == null || !mounted) return;
+
+    final String path = ref.read(currentPathProvider);
+    final Resource directory = Resource(
+      id: '',
+      type: 'dir',
+      name: path == '/' ? 'nutvault' : path.split('/').last,
+      path: path,
+      parentPath: parentOf(path),
+    );
+
+    final CancelToken token = CancelToken();
+    final ValueNotifier<DirectoryDownloadProgress> progress =
+        ValueNotifier<DirectoryDownloadProgress>(
+      const DirectoryDownloadProgress(done: 0, total: 0, name: ''),
+    );
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext context) => _DirectoryDownloadDialog(
+          progress: progress,
+          onCancel: token.cancel,
+        ),
+      ),
+    );
+
+    DirectoryDownloadSummary? summary;
+    Object? failure;
+    try {
+      summary = await downloadDirectory(
+        api: ref.read(apiServiceProvider),
+        directory: directory,
+        target: target,
+        onProgress: (int done, int total, String name) {
+          progress.value = DirectoryDownloadProgress(done: done, total: total, name: name);
+        },
+        cancelToken: token,
+      );
+    } on Object catch (err) {
+      failure = err;
+    }
+
+    if (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      // 只在进度对话框确实盖在上面时关闭，避免误弹出浏览页。
+      Navigator.of(context).pop();
+    }
+    progress.dispose();
+    if (!mounted) return;
+
+    if (failure != null) {
+      _notify(failure is ApiException ? failure.message : '下载失败：$failure');
+      return;
+    }
+    if (summary == null) return;
+
+    if (summary.canceled) {
+      _notify('已取消，已下载 ${summary.files} 个文件');
+    } else if (summary.failed.isNotEmpty) {
+      _notify('下载完成 ${summary.files}/${summary.total} 个，失败 ${summary.failed.length} 个：${summary.failed.join('、')}');
+    } else {
+      _notify('已下载 ${summary.files} 个文件到 ${target.label}');
+    }
+  }
+
+  void _notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool wide = MediaQuery.sizeOf(context).width >= 900;
@@ -166,6 +293,18 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             tooltip: '上传',
             onPressed: _pickAndUpload,
           ),
+          if (supportsDirectoryTransfer) ...<Widget>[
+            IconButton(
+              icon: const Icon(Icons.drive_folder_upload),
+              tooltip: '上传文件夹',
+              onPressed: _pickFolderAndUpload,
+            ),
+            IconButton(
+              icon: const Icon(Icons.cloud_download_outlined),
+              tooltip: '下载当前目录',
+              onPressed: _downloadCurrentDirectory,
+            ),
+          ],
           if (runningUploads > 0)
             IconButton(
               tooltip: '上传队列',
@@ -388,6 +527,48 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             Icon(sort.ascending ? Icons.arrow_upward : Icons.arrow_downward, size: 16),
         ],
       ),
+    );
+  }
+}
+
+/// 整目录下载的进度对话框：先统计文件数，再逐个下载。
+class _DirectoryDownloadDialog extends StatelessWidget {
+  const _DirectoryDownloadDialog({required this.progress, required this.onCancel});
+
+  final ValueNotifier<DirectoryDownloadProgress> progress;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('下载目录'),
+      content: ValueListenableBuilder<DirectoryDownloadProgress>(
+        valueListenable: progress,
+        builder: (BuildContext context, DirectoryDownloadProgress value, Widget? child) {
+          final bool counting = value.total <= 0;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              LinearProgressIndicator(value: counting ? null : value.done / value.total),
+              const SizedBox(height: 12),
+              Text(counting ? '正在统计文件…' : '${value.done} / ${value.total} 个文件'),
+              if (value.name.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 4),
+                Text(
+                  value.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+      actions: <Widget>[
+        TextButton(onPressed: onCancel, child: const Text('取消')),
+      ],
     );
   }
 }

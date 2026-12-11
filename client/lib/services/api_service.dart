@@ -201,6 +201,22 @@ class ApiService {
     return Resource.fromJson(data as Map<String, dynamic>);
   }
 
+  /// 创建目录，缺失的父级一并创建。
+  ///
+  /// 上传接口要求目标目录已存在，客户端按目录结构批量上传前先补齐层级。
+  Future<Resource> createDirectory(String path) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '/api/resources/directories',
+        data: <String, dynamic>{'path': path},
+      );
+      final Map<String, dynamic> data = response.data as Map<String, dynamic>;
+      return Resource.fromJson(data['resource'] as Map<String, dynamic>);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
   // ---------------------------------------------------------------- 密码托管
 
   /// 取出托管的密码密文；未托管时返回 null（决策 21、67）。

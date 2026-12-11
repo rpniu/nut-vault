@@ -48,6 +48,8 @@ class UploadQueue extends Notifier<List<UploadTask>> {
   bool get hasRunning => state.any((UploadTask task) => !task.state.isTerminal);
 
   /// 加入一批文件，返回本地任务 ID。
+  ///
+  /// [targetPath] 是默认目标目录；文件自带 [UploadFile.targetPath] 时以文件为准。
   List<String> enqueue(List<UploadFile> files, {required String targetPath}) {
     final List<UploadTask> added = <UploadTask>[];
     for (final UploadFile file in files) {
@@ -57,7 +59,7 @@ class UploadQueue extends Notifier<List<UploadTask>> {
           id: id,
           name: file.name,
           size: file.size,
-          targetPath: targetPath,
+          targetPath: file.targetPath ?? targetPath,
           source: file.toSource(),
           totalChunks: _chunkCount(file.size, kChunkSize),
         ),
@@ -464,12 +466,18 @@ class UploadFile {
     required this.size,
     this.path,
     this.bytes,
+    this.targetPath,
   });
 
   final String name;
   final int size;
   final String? path;
   final Uint8List? bytes;
+
+  /// 上传目标目录；为空时用 [UploadQueue.enqueue] 传入的目录。
+  ///
+  /// 文件夹上传按相对结构给每个文件单独的目标目录。
+  final String? targetPath;
 
   UploadSource toSource() => UploadSource.create(path: path, bytes: bytes, size: size);
 }

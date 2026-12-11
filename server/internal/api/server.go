@@ -74,6 +74,8 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleGetSecret)))
 	s.mux.Handle("PUT /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handlePutSecret)))
 	s.mux.Handle("DELETE /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleDeleteSecret)))
+	// 创建目录与上传同权限：普通用户可建目录，文件仍进待审核（决策 56）。
+	s.mux.Handle("POST /api/resources/directories", s.authenticated(http.HandlerFunc(s.handleCreateDirectory)))
 
 	// 管理员接口（决策 32）。
 	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))

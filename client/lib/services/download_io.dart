@@ -46,7 +46,7 @@ Future<String> defaultSavePath(String name) async {
     dir = null;
   }
   dir ??= await _fallbackDir();
-  return _uniquePath(dir, name);
+  return uniqueFilePath(dir.path, name);
 }
 
 Future<Directory> _fallbackDir() async {
@@ -57,9 +57,9 @@ Future<Directory> _fallbackDir() async {
   return getApplicationDocumentsDirectory();
 }
 
-/// 同名文件已存在时追加序号，避免覆盖。
-String _uniquePath(Directory dir, String name) {
-  String candidate = '${dir.path}${Platform.pathSeparator}$name';
+/// 同名文件已存在时追加序号，避免覆盖用户已有文件。
+String uniqueFilePath(String dirPath, String name) {
+  String candidate = '$dirPath${Platform.pathSeparator}$name';
   if (!File(candidate).existsSync()) return candidate;
 
   final int dot = name.lastIndexOf('.');
@@ -67,10 +67,10 @@ String _uniquePath(Directory dir, String name) {
   final String ext = dot > 0 ? name.substring(dot) : '';
 
   for (int i = 1; i < 1000; i++) {
-    candidate = '${dir.path}${Platform.pathSeparator}$base($i)$ext';
+    candidate = '$dirPath${Platform.pathSeparator}$base($i)$ext';
     if (!File(candidate).existsSync()) return candidate;
   }
-  return '${dir.path}${Platform.pathSeparator}$base${DateTime.now().millisecondsSinceEpoch}$ext';
+  return '$dirPath${Platform.pathSeparator}$base${DateTime.now().millisecondsSinceEpoch}$ext';
 }
 
 /// 流式下载到文件，返回写入字节数。失败时删除半成品。
@@ -146,7 +146,7 @@ Future<String?> saveTempFile(
   // iOS：默认写应用文档目录（在「文件」App 中可见），另选位置走系统导出面板。
   if (!chooseLocation) {
     final Directory dir = await getApplicationDocumentsDirectory();
-    final String target = _uniquePath(dir, fileName);
+    final String target = uniqueFilePath(dir.path, fileName);
     await File(temp.path).copy(target);
     return target;
   }
