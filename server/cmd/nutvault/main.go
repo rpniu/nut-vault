@@ -113,6 +113,7 @@ func run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("NutVault %s 监听所有网卡 :%s", version, cfg.Port)
+		log.Printf("本地打开 http://localhost:%s", cfg.Port)
 		if cfg.EnvFile != "" {
 			log.Printf("已加载配置文件 %s", cfg.EnvFile)
 		}
