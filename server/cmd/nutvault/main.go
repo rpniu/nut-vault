@@ -73,6 +73,11 @@ func run() error {
 		Addr:              ":" + cfg.Port,
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		// 读写超时覆盖整个请求体与响应，慢速客户端不能长期占用连接与文件句柄。
+		// 取值放宽到分钟级：分片上传与大文件、压缩包流式下载在慢链路上也需要时间。
+		ReadTimeout:  5 * time.Minute,
+		WriteTimeout: 30 * time.Minute,
+		IdleTimeout:  2 * time.Minute,
 	}
 
 	// 收到 SIGINT 或 SIGTERM 后停止接收新请求，等待在途请求处理完毕再退出。
