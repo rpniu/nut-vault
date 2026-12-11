@@ -82,7 +82,7 @@ func TestCreateUser(t *testing.T) {
 
 	// 用户名已存在。
 	dup := request(t, srv, http.MethodPost, "/api/users", map[string]string{
-		"username": "bob", "password": "other", "role": "user",
+		"username": "bob", "password": "otherpass", "role": "user",
 	}, admin)
 	if dup.Code != http.StatusConflict {
 		t.Errorf("重复用户名状态码 = %d, 期望 409", dup.Code)
@@ -133,11 +133,11 @@ func TestUpdateUser(t *testing.T) {
 
 	// 重置密码。
 	if rec := request(t, srv, http.MethodPatch, "/api/users/"+formatInt(aliceID),
-		map[string]any{"password": "newpass"}, admin); rec.Code != http.StatusNoContent {
+		map[string]any{"password": "newpass123"}, admin); rec.Code != http.StatusNoContent {
 		t.Fatalf("重置密码状态码 = %d", rec.Code)
 	}
 	login := request(t, srv, http.MethodPost, "/api/auth/login",
-		map[string]string{"username": "alice", "password": "newpass"}, "")
+		map[string]string{"username": "alice", "password": "newpass123"}, "")
 	if login.Code != http.StatusOK {
 		t.Errorf("新密码登录状态码 = %d", login.Code)
 	}
@@ -158,7 +158,7 @@ func TestUpdateUser(t *testing.T) {
 	}
 	// 被禁用的用户不能登录。
 	if rec := request(t, srv, http.MethodPost, "/api/auth/login",
-		map[string]string{"username": "alice", "password": "newpass"}, ""); rec.Code != http.StatusUnauthorized {
+		map[string]string{"username": "alice", "password": "newpass123"}, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("禁用后登录状态码 = %d, 期望 401", rec.Code)
 	}
 	// 原 access token 在过期前仍有效（决策 15）。
@@ -229,7 +229,7 @@ func TestLastAdminProtection(t *testing.T) {
 
 	// 有第二个管理员后即可删除。
 	second := request(t, srv, http.MethodPost, "/api/users", map[string]string{
-		"username": "admin2", "password": "pass2", "role": "admin",
+		"username": "admin2", "password": "pass2pass", "role": "admin",
 	}, admin)
 	if second.Code != http.StatusCreated {
 		t.Fatalf("创建第二个管理员状态码 = %d", second.Code)

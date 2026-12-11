@@ -8,11 +8,33 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"nutvault/internal/model"
 )
+
+// 密码长度约束（docs/API.md「密码规则」）。
+const (
+	minPasswordRunes = 8
+	// maxPasswordBytes 是 bcrypt 的输入上限，超出时哈希函数直接报错。
+	maxPasswordBytes = 72
+)
+
+// validatePassword 校验密码长度：不少于 minPasswordRunes 个字符、不超过 maxPasswordBytes 字节。
+//
+// 上限按字节而非字符：bcrypt 只取前 72 字节，超长密码会被静默截断，
+// 必须在进入哈希前拒绝，否则用户会以为长密码更安全。
+func validatePassword(password string) error {
+	if n := utf8.RuneCountInString(password); n < minPasswordRunes {
+		return fmt.Errorf("%w: 密码至少 %d 个字符", ErrInvalidInput, minPasswordRunes)
+	}
+	if len(password) > maxPasswordBytes {
+		return fmt.Errorf("%w: 密码不能超过 %d 字节", ErrInvalidInput, maxPasswordBytes)
+	}
+	return nil
+}
 
 // AdminUsername 是首个管理员的固定用户名（决策 13）。
 const AdminUsername = "admin"
@@ -64,8 +86,8 @@ func (s *Service) CreateUser(ctx context.Context, username, password, role strin
 	if username == "" {
 		return nil, fmt.Errorf("%w: 用户名不能为空", ErrInvalidInput)
 	}
-	if password == "" {
-		return nil, fmt.Errorf("%w: 密码不能为空", ErrInvalidInput)
+	if err := validatePassword(password); err != nil {
+		return nil, err
 	}
 	if role != RoleAdmin && role != RoleUser {
 		return nil, fmt.Errorf("%w: 未知角色 %q", ErrInvalidInput, role)
@@ -140,8 +162,8 @@ type UserPatch struct {
 
 // UpdateUser 局部更新用户。
 //
-// 禁用用户时同步删除其全部 refresh token（决策 15）。操作会使系统失去最后一个
-// 可用管理员时返回 ErrLastAdmin。
+// 禁用、改密或改角色时同步删除其全部 refresh token（决策 15）。操作会使系统失去
+// 最后一个可用管理员时返回 ErrLastAdmin。
 func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -176,8 +198,8 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 		disabled = boolToInt(*patch.Disabled)
 	}
 	if patch.Password != nil {
-		if *patch.Password == "" {
-			return fmt.Errorf("%w: 密码不能为空", ErrInvalidInput)
+		if err := validatePassword(*patch.Password); err != nil {
+			return err
 		}
 		newHash, err := bcrypt.GenerateFromPassword([]byte(*patch.Password), s.bcryptCost)
 		if err != nil {
@@ -208,7 +230,9 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 		return fmt.Errorf("更新用户失败: %w", err)
 	}
 
-	if patch.Disabled != nil && *patch.Disabled {
+	// 禁用、改密或改角色都会让既有会话失效，吊销全部 refresh token。
+	// access token 不查库（决策 15），其残留权限在过期前（默认 15 分钟）仍有效，但无法再续期。
+	if (patch.Disabled != nil && *patch.Disabled) || patch.Password != nil || patch.Role != nil {
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM refresh_tokens WHERE user_id = ?`, id); err != nil {
 			return fmt.Errorf("删除 refresh token 失败: %w", err)
@@ -277,6 +301,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (*Tokens
 		 FROM users WHERE username = ?`, username).
 		Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &mustChange, &createdAt, &lastLogin)
 	if errors.Is(err, sql.ErrNoRows) {
+		// 用户不存在时也做一次等成本哈希比较，避免用响应时间区分用户名是否存在。
+		bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
 		return nil, nil, ErrInvalidCredentials
 	}
 	if err != nil {
@@ -379,12 +405,15 @@ func (s *Service) Refresh(ctx context.Context, token string) (*Tokens, *User, er
 }
 
 // RevokeRefresh 删除指定的 refresh token，用于退出登录。
-func (s *Service) RevokeRefresh(ctx context.Context, token string) error {
+//
+// 只删除归属于 userID 的令牌：拿到他人令牌明文的一方不能据此使其掉线。
+func (s *Service) RevokeRefresh(ctx context.Context, token string, userID int64) error {
 	if token == "" {
 		return nil
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`DELETE FROM refresh_tokens WHERE token_hash = ?`, hashToken(token)); err != nil {
+		`DELETE FROM refresh_tokens WHERE token_hash = ? AND user_id = ?`,
+		hashToken(token), userID); err != nil {
 		return fmt.Errorf("删除 refresh token 失败: %w", err)
 	}
 	return nil
@@ -401,15 +430,22 @@ func (s *Service) RevokeAllRefresh(ctx context.Context, userID int64) error {
 
 // ChangePassword 修改用户自己的密码（决策 16，普通用户也可调用）。
 //
-// 成功后清除待改密标记（决策 24）；标记同时写入 access token 载荷，
-// 故客户端需重新登录才能拿到不受限的 token。
+// 成功后清除待改密标记（决策 24），并在同一事务内吊销该用户的全部 refresh token：
+// 被窃取的旧令牌不能继续续期。标记同时写入 access token 载荷，故客户端需重新登录
+// 才能拿到不受限的 token。
 func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword, newPassword string) error {
-	if newPassword == "" {
-		return fmt.Errorf("%w: 新密码不能为空", ErrInvalidInput)
+	if err := validatePassword(newPassword); err != nil {
+		return err
 	}
 
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
 	var hash string
-	err := s.db.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		`SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
@@ -426,12 +462,16 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword,
 	if err != nil {
 		return fmt.Errorf("生成密码哈希失败: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`,
 		string(newHash), userID); err != nil {
 		return fmt.Errorf("更新密码失败: %w", err)
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM refresh_tokens WHERE user_id = ?`, userID); err != nil {
+		return fmt.Errorf("删除 refresh token 失败: %w", err)
+	}
+	return tx.Commit()
 }
 
 // storeRefresh 保存 refresh token 的哈希与有效期。

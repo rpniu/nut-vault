@@ -82,7 +82,7 @@ func TestChangePasswordClearsMustChange(t *testing.T) {
 		t.Fatal("前置条件：新建账号应待改密")
 	}
 
-	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass"); err != nil {
+	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass123"); err != nil {
 		t.Fatalf("修改密码失败: %v", err)
 	}
 	if mustChangeOf(t, svc, user.ID) {
@@ -90,7 +90,7 @@ func TestChangePasswordClearsMustChange(t *testing.T) {
 	}
 
 	// 改密后重新登录拿到的 token 不再受拦截。
-	tokens, logged, err := svc.Login(ctx, "alice", "newpass")
+	tokens, logged, err := svc.Login(ctx, "alice", "newpass123")
 	if err != nil {
 		t.Fatalf("新密码登录失败: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestChangePasswordKeepsMustChangeOnFailure(t *testing.T) {
 		t.Fatalf("创建用户失败: %v", err)
 	}
 
-	if err := svc.ChangePassword(ctx, user.ID, "wrong", "newpass"); !errors.Is(err, ErrOldPasswordMismatch) {
+	if err := svc.ChangePassword(ctx, user.ID, "wrong", "newpass123"); !errors.Is(err, ErrOldPasswordMismatch) {
 		t.Fatalf("旧密码错误 = %v, 期望 ErrOldPasswordMismatch", err)
 	}
 	if !mustChangeOf(t, svc, user.ID) {
@@ -134,7 +134,7 @@ func TestUpdateUserPasswordSetsMustChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建用户失败: %v", err)
 	}
-	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass"); err != nil {
+	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass123"); err != nil {
 		t.Fatalf("首次改密失败: %v", err)
 	}
 	if mustChangeOf(t, svc, user.ID) {
@@ -190,20 +190,25 @@ func TestRefreshCarriesMustChange(t *testing.T) {
 		t.Error("续期签发的 token 应仍带标记，否则可绕过强制改密")
 	}
 
-	// 改密后旧 refresh token 仍有效，但签发的 token 不再带标记。
-	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass"); err != nil {
+	// 改密会吊销该用户的全部 refresh token：被窃取的旧令牌不能继续续期。
+	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass123"); err != nil {
 		t.Fatalf("改密失败: %v", err)
 	}
-	after, _, err := svc.Refresh(ctx, tokens.RefreshToken)
-	if err != nil {
-		t.Fatalf("改密后续期失败: %v", err)
+	if _, _, err := svc.Refresh(ctx, tokens.RefreshToken); !errors.Is(err, ErrRefreshInvalid) {
+		t.Errorf("改密后续期错误 = %v, 期望 ErrRefreshInvalid", err)
 	}
-	claims, err = svc.Verify(after.AccessToken)
+
+	// 重新登录签发的 token 不再带标记。
+	fresh, _, err := svc.Login(ctx, "alice", "newpass123")
 	if err != nil {
-		t.Fatalf("校验改密后续期 token 失败: %v", err)
+		t.Fatalf("改密后登录失败: %v", err)
+	}
+	claims, err = svc.Verify(fresh.AccessToken)
+	if err != nil {
+		t.Fatalf("校验改密后登录 token 失败: %v", err)
 	}
 	if claims.MustChangePassword {
-		t.Error("改密后续期签发的 token 不应再带标记")
+		t.Error("改密后重新登录签发的 token 不应再带标记")
 	}
 }
 

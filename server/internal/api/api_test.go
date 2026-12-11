@@ -371,7 +371,7 @@ func TestChangePasswordEndpoint(t *testing.T) {
 	access, _ := loginAs(t, srv, au, "alice", "secret123", auth.RoleUser)
 
 	wrong := request(t, srv, http.MethodPatch, "/api/auth/password",
-		map[string]string{"old_password": "wrong", "new_password": "newpass"}, access)
+		map[string]string{"old_password": "wrong", "new_password": "newpass123"}, access)
 	if wrong.Code != http.StatusBadRequest {
 		t.Errorf("旧密码错误状态码 = %d, 期望 400", wrong.Code)
 	}
@@ -386,13 +386,13 @@ func TestChangePasswordEndpoint(t *testing.T) {
 	}
 
 	ok := request(t, srv, http.MethodPatch, "/api/auth/password",
-		map[string]string{"old_password": "secret123", "new_password": "newpass"}, access)
+		map[string]string{"old_password": "secret123", "new_password": "newpass123"}, access)
 	if ok.Code != http.StatusNoContent {
 		t.Fatalf("状态码 = %d, 期望 204", ok.Code)
 	}
 
 	login := request(t, srv, http.MethodPost, "/api/auth/login",
-		map[string]string{"username": "alice", "password": "newpass"}, "")
+		map[string]string{"username": "alice", "password": "newpass123"}, "")
 	if login.Code != http.StatusOK {
 		t.Errorf("新密码登录状态码 = %d, 期望 200", login.Code)
 	}

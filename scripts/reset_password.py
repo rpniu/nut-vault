@@ -101,7 +101,13 @@ def reset_local(args: argparse.Namespace) -> int:
             return 1
         uid = row[0]
         try:
-            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, uid))
+            # 与服务端 UpdateUser 的重置路径保持一致：标记待改密并吊销全部 refresh token，
+            # 否则被窃取的旧令牌仍可续期，重置后的密码也会被长期沿用。
+            conn.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
+                (password_hash, uid),
+            )
+            conn.execute("DELETE FROM refresh_tokens WHERE user_id = ?", (uid,))
             conn.commit()
         except sqlite3.OperationalError as err:
             print(f"写入失败（{err}）。数据库可能被占用：请先停止服务端再执行本地重置，"
@@ -111,6 +117,7 @@ def reset_local(args: argparse.Namespace) -> int:
         conn.close()
 
     print(f"已重置：{args.username}（id={uid}）")
+    print("该账号已标记为待改密，其全部 refresh token 已吊销，下次登录需先改密。")
     print("注意：改密码后，此前用登录密码派生密钥托管的压缩包密码密文将无法解密，"
           "重新打开加密包时需重输密码并覆盖托管（决策 67）。")
     return 0
@@ -181,8 +188,8 @@ def api_change(args: argparse.Namespace) -> int:
         print(f"修改失败（{status}）：{data.get('error', '?')}")
         return 1
     print(f"已修改：{label}")
-    print("注意：改密码不撤销已签发的令牌（决策 15 只在退出/禁用时撤销）；"
-          "托管的压缩包密码密文无法再用新密码解密，需重新输入并覆盖托管（决策 67）。")
+    print("该账号的 refresh token 已全部吊销，需重新登录。")
+    print("注意：托管的压缩包密码密文无法再用新密码解密，需重新输入并覆盖托管（决策 67）。")
     return 0
 
 

@@ -86,6 +86,8 @@ type Service struct {
 	refreshTTL time.Duration
 	bcryptCost int
 	now        func() time.Time
+	// dummyHash 用于登录时序对齐：用户不存在时也做一次等成本哈希比较。
+	dummyHash []byte
 }
 
 // schema 是用户与 refresh token 的建表语句，重复执行不报错。
@@ -179,6 +181,14 @@ func NewService(db *sql.DB, opts Options) (*Service, error) {
 	if s.now == nil {
 		s.now = model.Now
 	}
+
+	// 预生成一个与真实成本一致的假哈希：用户不存在时也走一遍比较，
+	// 避免用响应时间区分用户名是否存在。
+	dummy, err := bcrypt.GenerateFromPassword([]byte("nutvault-login-timing-guard"), s.bcryptCost)
+	if err != nil {
+		return nil, fmt.Errorf("生成登录时序对齐哈希失败: %w", err)
+	}
+	s.dummyHash = dummy
 
 	for i, stmt := range schema {
 		if _, err := db.Exec(stmt); err != nil {

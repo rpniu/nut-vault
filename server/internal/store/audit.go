@@ -6,9 +6,21 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"nutvault/internal/model"
 )
+
+// maxAuditFieldRunes 是操作日志各文本字段的长度上限（按字符计）。
+const maxAuditFieldRunes = 256
+
+// truncateRunes 按字符截断字符串，超长时截掉尾部。
+func truncateRunes(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max])
+}
 
 // 操作日志的动作取值（契约「操作日志」一节）。
 const (
@@ -80,16 +92,20 @@ const (
 )
 
 // RecordAudit 写入一条操作日志。
+//
+// 各文本字段按字符截断到 maxAuditFieldRunes：未认证的登录失败会把提交的用户名原样
+// 写入 target 与 username，不限制长度时单条日志可达请求体上限（1 MB），可被用来撑爆库。
 func (s *Store) RecordAudit(ctx context.Context, e *AuditEntry) error {
 	var detail any
 	if e.Detail != nil {
-		detail = *e.Detail
+		detail = truncateRunes(*e.Detail, maxAuditFieldRunes)
 	}
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO audit_logs (user_id, username, action, target, result, detail, at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		e.UserID, e.Username, e.Action, e.Target, e.Result, detail, model.FormatTime(e.At))
+		e.UserID, truncateRunes(e.Username, maxAuditFieldRunes), e.Action,
+		truncateRunes(e.Target, maxAuditFieldRunes), e.Result, detail, model.FormatTime(e.At))
 	if err != nil {
 		return fmt.Errorf("写入操作日志失败: %w", err)
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,6 +47,30 @@ func decodeJSON(r *http.Request, dst any) error {
 		return errors.New("请求体不是合法的 JSON")
 	}
 	return nil
+}
+
+// decodeOptionalJSON 解析可选的 JSON 请求体，返回是否存在可解析的请求体。
+//
+// 空请求体返回 false 且不报错，调用方据此区分「没带请求体」与「请求体非法」。
+// 不能用 ContentLength 判断：chunked 编码下它是 -1，带请求体的请求会被误判为空。
+func decodeOptionalJSON(r *http.Request, dst any) (bool, error) {
+	if r.Body == nil {
+		return false, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))
+	if err != nil {
+		return false, errors.New("读取请求体失败")
+	}
+	if len(body) > maxJSONBody {
+		return false, errors.New("请求体超过上限")
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return false, nil
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return false, errors.New("请求体不是合法的 JSON")
+	}
+	return true, nil
 }
 
 // formatBytes 以 GB 或 MB 为单位格式化字节数，用于错误文案。

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -68,9 +69,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// 登录失败时没有身份，日志中的操作人记为提交的用户名。
 	attempt := identity{Username: req.Username}
 
+	// 锁定期间不校验密码，直接拒绝：避免暴力破解，也不通过响应差异暴露账号是否存在。
+	if ok, remain := s.loginLimiter.allowed(req.Username); !ok {
+		minutes := int(remain.Minutes()) + 1
+		writeError(w, http.StatusTooManyRequests,
+			fmt.Sprintf("登录失败次数过多，请 %d 分钟后再试", minutes))
+		return
+	}
+
 	tokens, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
+			s.loginLimiter.fail(req.Username)
 			s.auditError(r.Context(), attempt, store.ActionAuthLogin, req.Username, "用户名或密码错误")
 			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 			return
@@ -80,6 +90,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
+	s.loginLimiter.reset(req.Username)
 	s.auditOK(r.Context(), identity{UserID: user.ID, Username: user.Username, Role: user.Role},
 		store.ActionAuthLogin, user.Username, "")
 
@@ -132,17 +143,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 请求体可选：带 refresh_token 时只删除该条（仅限当前用户名下），否则删除全部。
+	// 不能用 ContentLength 判断有无请求体：chunked 编码下它是 -1，会把带令牌的请求
+	// 误判为无请求体，退化成吊销全部令牌。
 	var req logoutRequest
-	if r.ContentLength > 0 {
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "请求体格式错误")
-			return
-		}
+	hasBody, err := decodeOptionalJSON(r, &req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误")
+		return
 	}
 
-	var err error
-	if req.RefreshToken != "" {
-		err = s.auth.RevokeRefresh(r.Context(), req.RefreshToken)
+	if hasBody && req.RefreshToken != "" {
+		err = s.auth.RevokeRefresh(r.Context(), req.RefreshToken, id.UserID)
 	} else {
 		err = s.auth.RevokeAllRefresh(r.Context(), id.UserID)
 	}
@@ -194,7 +206,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrOldPasswordMismatch):
 		writeError(w, http.StatusBadRequest, "旧密码错误")
 	case errors.Is(err, auth.ErrInvalidInput):
-		writeError(w, http.StatusBadRequest, "新密码不能为空")
+		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, auth.ErrUserNotFound):
 		writeError(w, http.StatusUnauthorized, msgUnauthorized)
 	default:

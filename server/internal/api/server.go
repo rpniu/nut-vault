@@ -32,6 +32,8 @@ type Server struct {
 	diskUsage func(path string) (total, free uint64, err error)
 	// consistency 缓存最近一次一致性扫描的结果。
 	consistency consistencyState
+	// loginLimiter 按用户名统计连续登录失败次数，达到上限后锁定一段时间。
+	loginLimiter *loginLimiter
 }
 
 // New 创建接口层实例并注册路由。
@@ -46,6 +48,7 @@ func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) 
 		now:       model.Now,
 		freeSpace: diskFree,
 		diskUsage: diskUsage,
+		loginLimiter: newLoginLimiter(model.Now),
 	}
 	s.routes()
 	return s

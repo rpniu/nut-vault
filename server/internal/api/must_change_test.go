@@ -62,7 +62,7 @@ func TestMustChangePasswordAllowsAuthAPIs(t *testing.T) {
 
 	// 改密接口本身必须放行，否则无法解除限制。
 	rec = request(t, srv, http.MethodPatch, "/api/auth/password",
-		map[string]string{"old_password": "secret123", "new_password": "newpass"}, token)
+		map[string]string{"old_password": "secret123", "new_password": "newpass123"}, token)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("PATCH /api/auth/password 状态码 = %d, 期望 204, 响应: %s", rec.Code, rec.Body.String())
 	}
@@ -84,10 +84,10 @@ func TestMustChangePasswordClearedAfterChange(t *testing.T) {
 		t.Fatalf("改密前访问业务接口状态码 = %d, 期望 403", rec.Code)
 	}
 
-	if err := au.ChangePassword(t.Context(), created.ID, "secret123", "newpass"); err != nil {
+	if err := au.ChangePassword(t.Context(), created.ID, "secret123", "newpass123"); err != nil {
 		t.Fatalf("改密失败: %v", err)
 	}
-	afterToken, _, err := au.Login(t.Context(), "alice", "newpass")
+	afterToken, _, err := au.Login(t.Context(), "alice", "newpass123")
 	if err != nil {
 		t.Fatalf("改密后登录失败: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestAdminResetPasswordRequiresChange(t *testing.T) {
 
 	// 管理员创建用户。
 	rec := request(t, srv, http.MethodPost, "/api/users",
-		map[string]string{"username": "bob", "password": "bobpass", "role": auth.RoleUser}, adminToken)
+		map[string]string{"username": "bob", "password": "bobpass123", "role": auth.RoleUser}, adminToken)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("创建用户状态码 = %d, 响应: %s", rec.Code, rec.Body.String())
 	}
@@ -147,10 +147,10 @@ func TestAdminResetPasswordRequiresChange(t *testing.T) {
 	bobID := int64(body["id"].(float64))
 
 	// bob 完成首次改密后不再受限。
-	if err := au.ChangePassword(t.Context(), bobID, "bobpass", "bobnew"); err != nil {
+	if err := au.ChangePassword(t.Context(), bobID, "bobpass123", "bobnewpass"); err != nil {
 		t.Fatalf("bob 首次改密失败: %v", err)
 	}
-	bobTokens, _, err := au.Login(t.Context(), "bob", "bobnew")
+	bobTokens, _, err := au.Login(t.Context(), "bob", "bobnewpass")
 	if err != nil {
 		t.Fatalf("bob 登录失败: %v", err)
 	}

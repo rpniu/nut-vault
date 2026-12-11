@@ -147,12 +147,12 @@ func (s *Server) handleRejectPending(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 驳回原因可选；用 decodeOptionalJSON 判断有无请求体，chunked 编码下
+	// ContentLength 为 -1，不能据此判定为空。
 	var req rejectRequest
-	if r.ContentLength > 0 {
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "请求体格式错误")
-			return
-		}
+	if _, err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体格式错误")
+		return
 	}
 
 	item, err := s.store.GetPending(r.Context(), r.PathValue("id"))

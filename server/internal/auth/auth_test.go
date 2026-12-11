@@ -346,7 +346,8 @@ func TestRevokeRefresh(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
-	if _, err := svc.CreateUser(ctx, "alice", "secret123", RoleUser); err != nil {
+	user, err := svc.CreateUser(ctx, "alice", "secret123", RoleUser)
+	if err != nil {
 		t.Fatalf("创建用户失败: %v", err)
 	}
 	tokens, _, err := svc.Login(ctx, "alice", "secret123")
@@ -354,17 +355,25 @@ func TestRevokeRefresh(t *testing.T) {
 		t.Fatalf("登录失败: %v", err)
 	}
 
-	if err := svc.RevokeRefresh(ctx, tokens.RefreshToken); err != nil {
+	// 带不匹配的 user_id 时不删除令牌：拿到他人令牌明文的一方不能使其掉线。
+	if err := svc.RevokeRefresh(ctx, tokens.RefreshToken, user.ID+1); err != nil {
+		t.Fatalf("撤销他人令牌失败: %v", err)
+	}
+	if _, _, err := svc.Refresh(ctx, tokens.RefreshToken); err != nil {
+		t.Fatalf("撤销他人令牌后本令牌应仍有效: %v", err)
+	}
+
+	if err := svc.RevokeRefresh(ctx, tokens.RefreshToken, user.ID); err != nil {
 		t.Fatalf("退出登录失败: %v", err)
 	}
 	if _, _, err := svc.Refresh(ctx, tokens.RefreshToken); !errors.Is(err, ErrRefreshInvalid) {
 		t.Errorf("退出后续期错误 = %v, 期望 ErrRefreshInvalid", err)
 	}
 	// 重复撤销不报错。
-	if err := svc.RevokeRefresh(ctx, tokens.RefreshToken); err != nil {
+	if err := svc.RevokeRefresh(ctx, tokens.RefreshToken, user.ID); err != nil {
 		t.Errorf("重复撤销失败: %v", err)
 	}
-	if err := svc.RevokeRefresh(ctx, ""); err != nil {
+	if err := svc.RevokeRefresh(ctx, "", user.ID); err != nil {
 		t.Errorf("空 token 撤销失败: %v", err)
 	}
 }
@@ -405,23 +414,23 @@ func TestChangePassword(t *testing.T) {
 		t.Fatalf("创建用户失败: %v", err)
 	}
 
-	if err := svc.ChangePassword(ctx, user.ID, "wrong", "newpass"); !errors.Is(err, ErrOldPasswordMismatch) {
+	if err := svc.ChangePassword(ctx, user.ID, "wrong", "newpass123"); !errors.Is(err, ErrOldPasswordMismatch) {
 		t.Errorf("旧密码错误 = %v, 期望 ErrOldPasswordMismatch", err)
 	}
 	if err := svc.ChangePassword(ctx, user.ID, "secret123", ""); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("空新密码错误 = %v, 期望 ErrInvalidInput", err)
 	}
-	if err := svc.ChangePassword(ctx, 9999, "secret123", "newpass"); !errors.Is(err, ErrUserNotFound) {
+	if err := svc.ChangePassword(ctx, 9999, "secret123", "newpass123"); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("用户不存在错误 = %v, 期望 ErrUserNotFound", err)
 	}
 
-	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass"); err != nil {
+	if err := svc.ChangePassword(ctx, user.ID, "secret123", "newpass123"); err != nil {
 		t.Fatalf("修改密码失败: %v", err)
 	}
 	if _, _, err := svc.Login(ctx, "alice", "secret123"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("旧密码仍可登录, err = %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "alice", "newpass"); err != nil {
+	if _, _, err := svc.Login(ctx, "alice", "newpass123"); err != nil {
 		t.Errorf("新密码登录失败: %v", err)
 	}
 }
@@ -433,7 +442,7 @@ func TestCreateUserValidation(t *testing.T) {
 	if _, err := svc.CreateUser(ctx, "alice", "secret123", RoleUser); err != nil {
 		t.Fatalf("创建用户失败: %v", err)
 	}
-	if _, err := svc.CreateUser(ctx, "alice", "other", RoleUser); !errors.Is(err, ErrUsernameTaken) {
+	if _, err := svc.CreateUser(ctx, "alice", "otherpass", RoleUser); !errors.Is(err, ErrUsernameTaken) {
 		t.Errorf("重复用户名错误 = %v, 期望 ErrUsernameTaken", err)
 	}
 
@@ -446,6 +455,7 @@ func TestCreateUserValidation(t *testing.T) {
 		{"用户名为空", "", "secret123", RoleUser},
 		{"用户名为空白", "   ", "secret123", RoleUser},
 		{"密码为空", "bob", "", RoleUser},
+		{"密码过短", "bob", "short12", RoleUser},
 		{"未知角色", "bob", "secret123", "superuser"},
 		{"角色为空", "bob", "secret123", ""},
 	}
@@ -532,7 +542,7 @@ func TestLastAdminProtection(t *testing.T) {
 	}
 
 	// 有第二个管理员后即可删除。
-	second, err := svc.CreateUser(ctx, "admin2", "pass2", RoleAdmin)
+	second, err := svc.CreateUser(ctx, "admin2", "pass2pass", RoleAdmin)
 	if err != nil {
 		t.Fatalf("创建第二个管理员失败: %v", err)
 	}
