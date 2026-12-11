@@ -29,8 +29,12 @@ final NotifierProvider<SearchQueryNotifier, String> searchQueryProvider =
 class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
   static const int _pageSize = 100;
 
+  // 每次重建都作废在途的 loadMore：搜索词变化后，旧请求的响应不得覆盖新结果。
+  int _generation = 0;
+
   @override
   Future<ResourceListState> build() async {
+    _generation++;
     final String query = ref.watch(searchQueryProvider).trim();
     if (query.isEmpty) {
       return const ResourceListState(items: <Resource>[]);
@@ -55,6 +59,7 @@ class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
       return;
     }
 
+    final int generation = _generation;
     state = AsyncData<ResourceListState>(current.copyWith(loadingMore: true));
     try {
       final String query = ref.read(searchQueryProvider).trim();
@@ -63,6 +68,7 @@ class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
             cursor: current.nextCursor,
             limit: _pageSize,
           );
+      if (generation != _generation) return;
       state = AsyncData<ResourceListState>(
         current.copyWith(
           items: <Resource>[...current.items, ...page.items],
@@ -73,6 +79,7 @@ class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
         ),
       );
     } on ApiException {
+      if (generation != _generation) return;
       state = AsyncData<ResourceListState>(current.copyWith(loadingMore: false));
       rethrow;
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -9,8 +11,24 @@ class AndroidSaver {
 
   static const MethodChannel _channel = MethodChannel('nutvault/save');
 
+  /// 原生调用超时。
+  ///
+  /// 进程被杀后原生层的回调丢失，MethodChannel 的 Future 永不完成；
+  /// 兜底超时避免下载按钮永久转圈。
+  static const Duration _timeout = Duration(minutes: 3);
+
   /// 当前平台是否支持这套落位方式。
   bool get available => defaultTargetPlatform == TargetPlatform.android;
+
+  Future<Map<Object?, Object?>> _invoke(String method, Map<String, Object> args) async {
+    try {
+      final Map<Object?, Object?>? reply =
+          await _channel.invokeMapMethod<Object?, Object?>(method, args).timeout(_timeout);
+      return reply ?? const <Object?, Object?>{};
+    } on TimeoutException {
+      throw PlatformException(code: 'save_timeout', message: '保存超时，请重试');
+    }
+  }
 
   /// 写入公共下载目录，返回展示用位置（如 `Download/a.png`）。
   ///
@@ -20,15 +38,11 @@ class AndroidSaver {
     required String fileName,
     required String mime,
   }) async {
-    final Map<Object?, Object?> reply = await _channel.invokeMapMethod<Object?, Object?>(
-          'saveToDownloads',
-          <String, Object>{
-            'sourcePath': sourcePath,
-            'fileName': fileName,
-            'mime': mime,
-          },
-        ) ??
-        const <Object?, Object?>{};
+    final Map<Object?, Object?> reply = await _invoke('saveToDownloads', <String, Object>{
+      'sourcePath': sourcePath,
+      'fileName': fileName,
+      'mime': mime,
+    });
 
     final Object? location = reply['location'];
     if (location is String && location.isNotEmpty) return location;
@@ -43,15 +57,11 @@ class AndroidSaver {
     required String fileName,
     required String mime,
   }) async {
-    final Map<Object?, Object?> reply = await _channel.invokeMapMethod<Object?, Object?>(
-          'saveAs',
-          <String, Object>{
-            'sourcePath': sourcePath,
-            'fileName': fileName,
-            'mime': mime,
-          },
-        ) ??
-        const <Object?, Object?>{};
+    final Map<Object?, Object?> reply = await _invoke('saveAs', <String, Object>{
+      'sourcePath': sourcePath,
+      'fileName': fileName,
+      'mime': mime,
+    });
 
     if (reply['ok'] != true) return null;
     final Object? location = reply['location'];

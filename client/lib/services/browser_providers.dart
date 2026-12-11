@@ -120,8 +120,12 @@ final NotifierProvider<ViewModeNotifier, BrowserViewMode> viewModeProvider =
 
 /// 当前目录的内容，路径或排序变化时重建。
 class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
+  // 每次重建都作废在途的 loadMore：切换目录或排序后，旧请求的响应不得覆盖新状态。
+  int _generation = 0;
+
   @override
   Future<ResourceListState> build() async {
+    _generation++;
     final String path = ref.watch(currentPathProvider);
     final SortOption sort = ref.watch(sortProvider);
 
@@ -146,6 +150,7 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
       return;
     }
 
+    final int generation = _generation;
     state = AsyncData<ResourceListState>(current.copyWith(loadingMore: true));
     try {
       final SortOption sort = ref.read(sortProvider);
@@ -157,6 +162,7 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
             cursor: current.nextCursor,
           );
 
+      if (generation != _generation) return;
       state = AsyncData<ResourceListState>(
         current.copyWith(
           items: <Resource>[...current.items, ...page.items],
@@ -167,6 +173,7 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
         ),
       );
     } on ApiException {
+      if (generation != _generation) return;
       state = AsyncData<ResourceListState>(current.copyWith(loadingMore: false));
       rethrow;
     }

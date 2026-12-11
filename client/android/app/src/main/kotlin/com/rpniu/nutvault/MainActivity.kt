@@ -153,6 +153,15 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    override fun onDestroy() {
+        // 保存未完成就销毁时给 Dart 一个明确错误，避免 MethodChannel 的 Future 永久挂起。
+        // 进程被杀时回调会丢失，由 Dart 侧的超时兜底。
+        pendingResult?.error("interrupted", "保存被中断", null)
+        pendingResult = null
+        pendingSource = null
+        super.onDestroy()
+    }
+
     private companion object {
         const val CHANNEL = "nutvault/save"
         const val REQUEST_SAVE_AS = 20054
