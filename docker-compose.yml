@@ -1,13 +1,15 @@
-# NutVault 服务端编排：构建镜像、持久化 /data、注入环境变量。
+# NutVault 服务端编排：构建镜像、持久化 /data 与 /meta、注入环境变量。
 #
 # 配置只有 server/.env 一份，直接运行与 Docker 共用：
 # - 直接运行：cd server && ./nutvault，工作目录即 server/，config.Load 按工作目录读 .env。
 # - Docker：env_file 把 server/.env 注入容器进程环境，config.Load 读进程环境变量。
 #
 # environment 的优先级高于 env_file（config.Load 的取值顺序：进程 env > 配置文件 >
-# 代码默认值），所以下面两项会盖过 .env 里的同名值：
+# 代码默认值），所以下面三项会盖过 .env 里的同名值：
 # - NUTVAULT_DATA_DIR：容器内固定为 /data，对应 nutvault-data 卷。.env 里写的是相对
 #   路径 data，只有直接运行时生效。
+# - NUTVAULT_DB_DIR：容器内固定为 /meta，对应 nutvault-meta 卷。数据库与资源分卷，
+#   便于分开备份（元数据小而频繁，资源大而少变）。
 # - PORT：容器内外都固定 8080，要改需同步改下面的 ports 映射。
 #
 # .env 文件不存在时 compose 拒绝启动。注意这里不再校验 NUTVAULT_JWT_SECRET 是否为空：
@@ -16,6 +18,15 @@
 #
 # 首次启动在日志里打印一次管理员初始密码：
 #   docker compose logs nutvault | grep 初始密码
+#
+# 从旧布局（数据库在 /data 里）迁移到 meta 卷：
+#   docker compose stop
+#   docker compose create          # 创建新卷但不启动
+#   docker volume ls               # 确认实际卷名（带项目前缀）
+#   docker run --rm -v <数据卷>:/from -v <元数据卷>:/to alpine \
+#     sh -c 'cp -a /from/nutvault.db* /to/'
+#   docker compose up -d
+# 漏掉复制这一步时，服务端会在 /meta 建一个空库，看起来像用户与标签全丢。
 
 services:
   nutvault:
@@ -32,10 +43,13 @@ services:
       - ./server/.env
     environment:
       NUTVAULT_DATA_DIR: /data
+      NUTVAULT_DB_DIR: /meta
       PORT: 8080
     volumes:
       - nutvault-data:/data
+      - nutvault-meta:/meta
     restart: unless-stopped
 
 volumes:
   nutvault-data:
+  nutvault-meta:

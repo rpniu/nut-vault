@@ -31,6 +31,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DBPath != wantDB {
 		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, wantDB)
 	}
+	if cfg.DBDir != DefaultDataDir {
+		t.Errorf("DBDir = %q, 期望 %q", cfg.DBDir, DefaultDataDir)
+	}
 	if cfg.MaxUploadBytes != 2<<30 {
 		t.Errorf("MaxUploadBytes = %d, 期望 %d", cfg.MaxUploadBytes, int64(2<<30))
 	}
@@ -90,6 +93,40 @@ func TestLoadDBFollowsDataDir(t *testing.T) {
 	want := filepath.Join("/srv/nutvault", DefaultDBName)
 	if cfg.DBPath != want {
 		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, want)
+	}
+}
+
+// TestLoadDBDir 显式指定数据库目录时，数据库与资源目录分离。
+func TestLoadDBDir(t *testing.T) {
+	cfg, err := load(envFrom(map[string]string{
+		"NUTVAULT_DATA_DIR": "/srv/nutvault/library",
+		"NUTVAULT_DB_DIR":   "/srv/nutvault/meta",
+	}))
+	if err != nil {
+		t.Fatalf("load 返回错误: %v", err)
+	}
+
+	if cfg.DBDir != "/srv/nutvault/meta" {
+		t.Errorf("DBDir = %q, 期望 /srv/nutvault/meta", cfg.DBDir)
+	}
+	want := filepath.Join("/srv/nutvault/meta", DefaultDBName)
+	if cfg.DBPath != want {
+		t.Errorf("DBPath = %q, 期望 %q", cfg.DBPath, want)
+	}
+}
+
+// TestLoadDBPathOverridesDBDir 完整路径优先于目录，兼容既有配置。
+func TestLoadDBPathOverridesDBDir(t *testing.T) {
+	cfg, err := load(envFrom(map[string]string{
+		"NUTVAULT_DB_DIR": "/srv/nutvault/meta",
+		"NUTVAULT_DB":     "/var/lib/nutvault/meta.db",
+	}))
+	if err != nil {
+		t.Fatalf("load 返回错误: %v", err)
+	}
+
+	if cfg.DBPath != "/var/lib/nutvault/meta.db" {
+		t.Errorf("DBPath = %q, 期望 /var/lib/nutvault/meta.db", cfg.DBPath)
 	}
 }
 

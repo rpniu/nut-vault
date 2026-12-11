@@ -51,6 +51,8 @@ type Config struct {
 	Port string
 	// DataDir 是资源文件根目录，物理文件为唯一真相（决策 1）。
 	DataDir string
+	// DBDir 是元数据库所在目录，默认跟随 DataDir；配置 NUTVAULT_DB_DIR 后可与资源分卷。
+	DBDir string
 	// DBPath 是 SQLite 元数据库路径。
 	DBPath string
 	// MaxUploadBytes 是单文件上传上限，单位字节。
@@ -126,11 +128,11 @@ func readDotEnv(path string) (vars map[string]string, loaded bool, err error) {
 // EnsureDirs 创建运行所需的数据目录，目录已存在时不报错。
 //
 // 创建数据目录本身与四个固定子目录：缩略图缓存、待审核文件、分片上传会话与回收站。
-// 元数据库所在目录一并创建，数据库可被配置到数据目录之外。
+// 元数据库所在目录一并创建，它默认在数据目录内，也可通过 NUTVAULT_DB_DIR 独立存放。
 //
 // 数据目录与四个子目录收紧到 0750：未审核文件与回收站内容不应被同主机其他用户读取。
 // 已存在的目录不会因 MkdirAll 改变权限，因此显式 chmod 一次。
-// 元数据库所在目录只确保存在、不改权限：它可能与其它服务共用。
+// 元数据库所在目录只确保存在、新建时用 0700，不改已有目录的权限：它可能与其它服务共用。
 func (c *Config) EnsureDirs() error {
 	dirs := []string{
 		c.DataDir,
@@ -150,7 +152,9 @@ func (c *Config) EnsureDirs() error {
 	}
 
 	if dbDir := filepath.Dir(c.DBPath); dbDir != "" {
-		if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		// 元数据库含用户哈希与 refresh token 哈希，新建目录收紧到 0700；
+		// 已存在的目录不改权限，它可能与其它服务共用。
+		if err := os.MkdirAll(dbDir, 0o700); err != nil {
 			return fmt.Errorf("创建目录 %s 失败: %w", dbDir, err)
 		}
 	}
@@ -175,8 +179,15 @@ func load(lookup func(string) (string, bool)) (*Config, error) {
 		cfg.DataDir = v
 	}
 
-	// 未显式指定数据库路径时，数据库跟随数据目录，备份数据目录即备份全部状态。
-	cfg.DBPath = filepath.Join(cfg.DataDir, DefaultDBName)
+	// 数据库目录默认跟随资源目录，备份一个目录即备份全部状态；
+	// 显式指定 NUTVAULT_DB_DIR 时元数据独立存放，可与资源分卷，便于分开备份
+	// （元数据小而频繁，资源大而少变）。
+	cfg.DBDir = cfg.DataDir
+	if v := get(lookup, "NUTVAULT_DB_DIR"); v != "" {
+		cfg.DBDir = v
+	}
+	cfg.DBPath = filepath.Join(cfg.DBDir, DefaultDBName)
+	// 完整路径优先于目录，兼容既有配置。
 	if v := get(lookup, "NUTVAULT_DB"); v != "" {
 		cfg.DBPath = v
 	}

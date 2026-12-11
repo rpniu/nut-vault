@@ -5,6 +5,9 @@ uploads/
 .uploads/
 .thumbs/
 
+# 元数据库目录（用 NUTVAULT_DB_DIR 独立存放时使用），含用户哈希与令牌哈希，不入库
+meta/
+
 # 构建产物
 build/
 dist/
