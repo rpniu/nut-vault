@@ -55,6 +55,8 @@ type User struct {
 	Disabled           bool
 	// MustChangePassword 标记账号待改密（决策 24）。登录后除改密与续期外的接口一律 403。
 	MustChangePassword bool
+	// TokenVersion 在禁用、删号、改角色、改密或重置密码时递增，使已签发 access token 立即失效（T7-2）。
+	TokenVersion       int
 	CreatedAt          time.Time
 	LastLoginAt        *time.Time
 }
@@ -99,6 +101,7 @@ var schema = []string{
 		role                 TEXT NOT NULL CHECK (role IN ('admin', 'user')),
 		disabled             INTEGER NOT NULL DEFAULT 0,
 		must_change_password INTEGER NOT NULL DEFAULT 0,
+		token_version        INTEGER NOT NULL DEFAULT 0,
 		created_at           TEXT NOT NULL,
 		last_login_at        TEXT
 	)`,
@@ -120,7 +123,8 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("读取 users 表结构失败: %w", err)
 	}
-	exists := false
+	hasMustChange := false
+	hasTokenVersion := false
 	for rows.Next() {
 		var (
 			cid       int
@@ -135,7 +139,10 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("扫描 users 表结构失败: %w", err)
 		}
 		if name == "must_change_password" {
-			exists = true
+			hasMustChange = true
+		}
+		if name == "token_version" {
+			hasTokenVersion = true
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -144,13 +151,19 @@ func migrate(db *sql.DB) error {
 	}
 	rows.Close()
 
-	if exists {
-		return nil
+	if !hasMustChange {
+		if _, err := db.Exec(
+			`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`,
+		); err != nil {
+			return fmt.Errorf("为 users 表补充 must_change_password 列失败: %w", err)
+		}
 	}
-	if _, err := db.Exec(
-		`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`,
-	); err != nil {
-		return fmt.Errorf("为 users 表补充 must_change_password 列失败: %w", err)
+	if !hasTokenVersion {
+		if _, err := db.Exec(
+			`ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0`,
+		); err != nil {
+			return fmt.Errorf("为 users 表补充 token_version 列失败: %w", err)
+		}
 	}
 	return nil
 }
@@ -207,7 +220,7 @@ func (s *Service) AccessTTL() time.Duration {
 }
 
 // userColumns 是用户查询的固定列清单。
-const userColumns = `id, username, role, disabled, must_change_password, created_at, last_login_at`
+const userColumns = `id, username, role, disabled, must_change_password, token_version, created_at, last_login_at`
 
 // scanUser 按 userColumns 的顺序扫描一行用户记录。
 func scanUser(sc interface{ Scan(dest ...any) error }) (*User, error) {
@@ -218,7 +231,7 @@ func scanUser(sc interface{ Scan(dest ...any) error }) (*User, error) {
 		createdAt   string
 		lastLoginAt sql.NullString
 	)
-	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &disabled, &mustChange, &createdAt, &lastLoginAt); err != nil {
+	if err := sc.Scan(&u.ID, &u.Username, &u.Role, &disabled, &mustChange, &u.TokenVersion, &createdAt, &lastLoginAt); err != nil {
 		return nil, err
 	}
 

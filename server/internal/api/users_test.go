@@ -161,9 +161,9 @@ func TestUpdateUser(t *testing.T) {
 		map[string]string{"username": "alice", "password": "newpass123"}, ""); rec.Code != http.StatusUnauthorized {
 		t.Errorf("禁用后登录状态码 = %d, 期望 401", rec.Code)
 	}
-	// 原 access token 在过期前仍有效（决策 15）。
-	if rec := request(t, srv, http.MethodGet, "/api/auth/me", nil, aliceToken); rec.Code != http.StatusOK {
-		t.Errorf("禁用后 access token 状态码 = %d, 期望 200（未过期前有效）", rec.Code)
+	// 启用 token_version 实时吊销后，禁用用户会让原 access token 立即失效。
+	if rec := request(t, srv, http.MethodGet, "/api/auth/me", nil, aliceToken); rec.Code != http.StatusUnauthorized {
+		t.Errorf("禁用后 access token 状态码 = %d, 期望 401（实时吊销）", rec.Code)
 	}
 
 	// 参数非法与用户不存在。

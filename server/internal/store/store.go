@@ -145,6 +145,21 @@ var schema = []string{
 		uploaded_at TEXT NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_pending_items_uploaded ON pending_items(uploaded_at)`,
+
+	// 一致性扫描忽略路径（T6-4）：重启后仍保留管理员显式忽略的「磁盘有库无」条目。
+	`CREATE TABLE IF NOT EXISTS consistency_ignored (
+		path       TEXT PRIMARY KEY,
+		ignored_by TEXT NOT NULL DEFAULT '',
+		ignored_at TEXT NOT NULL
+	)`,
+
+	// 登录限流计数（T7-1）：按「用户名 + 来源 IP」持久化，重启后锁定依然生效。
+	`CREATE TABLE IF NOT EXISTS login_attempts (
+		attempt_key  TEXT PRIMARY KEY,
+		failures     INTEGER NOT NULL DEFAULT 0,
+		last_failure TEXT NOT NULL,
+		locked_until TEXT NOT NULL DEFAULT ''
+	)`,
 }
 
 // Open 打开或创建元数据库，并执行建表迁移。

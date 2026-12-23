@@ -69,8 +69,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// 登录失败时没有身份，日志中的操作人记为提交的用户名。
 	attempt := identity{Username: req.Username}
 
+	attemptKey := loginAttemptKey(req.Username, r)
+
 	// 锁定期间不校验密码，直接拒绝：避免暴力破解，也不通过响应差异暴露账号是否存在。
-	if ok, remain := s.loginLimiter.allowed(req.Username); !ok {
+	if ok, remain := s.loginLimiter.allowed(attemptKey); !ok {
 		minutes := int(remain.Minutes()) + 1
 		writeError(w, http.StatusTooManyRequests,
 			fmt.Sprintf("登录失败次数过多，请 %d 分钟后再试", minutes))
@@ -80,7 +82,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	tokens, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
-			s.loginLimiter.fail(req.Username)
+			s.loginLimiter.fail(attemptKey)
 			s.auditError(r.Context(), attempt, store.ActionAuthLogin, req.Username, "用户名或密码错误")
 			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 			return
@@ -90,7 +92,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msgInternal)
 		return
 	}
-	s.loginLimiter.reset(req.Username)
+	s.loginLimiter.reset(attemptKey)
 	s.auditOK(r.Context(), identity{UserID: user.ID, Username: user.Username, Role: user.Role},
 		store.ActionAuthLogin, user.Username, "")
 

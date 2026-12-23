@@ -224,18 +224,22 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE users SET role = ?, disabled = ?, password_hash = ?, must_change_password = ? WHERE id = ?`,
-		role, disabled, hash, mustChange, id); err != nil {
-		return fmt.Errorf("更新用户失败: %w", err)
-	}
-
-	// 禁用、改密或改角色都会让既有会话失效，吊销全部 refresh token。
-	// access token 不查库（决策 15），其残留权限在过期前（默认 15 分钟）仍有效，但无法再续期。
-	if (patch.Disabled != nil && *patch.Disabled) || patch.Password != nil || patch.Role != nil {
+	revoke := (patch.Disabled != nil && *patch.Disabled) || patch.Password != nil || patch.Role != nil
+	if revoke {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE users SET role = ?, disabled = ?, password_hash = ?, must_change_password = ?, token_version = token_version + 1 WHERE id = ?`,
+			role, disabled, hash, mustChange, id); err != nil {
+			return fmt.Errorf("更新用户失败: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx,
 			`DELETE FROM refresh_tokens WHERE user_id = ?`, id); err != nil {
 			return fmt.Errorf("删除 refresh token 失败: %w", err)
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE users SET role = ?, disabled = ?, password_hash = ?, must_change_password = ? WHERE id = ?`,
+			role, disabled, hash, mustChange, id); err != nil {
+			return fmt.Errorf("更新用户失败: %w", err)
 		}
 	}
 
@@ -297,9 +301,9 @@ func (s *Service) Login(ctx context.Context, username, password string) (*Tokens
 		lastLogin sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, role, disabled, must_change_password, created_at, last_login_at
+		`SELECT id, username, password_hash, role, disabled, must_change_password, token_version, created_at, last_login_at
 		 FROM users WHERE username = ?`, username).
-		Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &mustChange, &createdAt, &lastLogin)
+		Scan(&u.ID, &u.Username, &hash, &u.Role, &disabled, &mustChange, &u.TokenVersion, &createdAt, &lastLogin)
 	if errors.Is(err, sql.ErrNoRows) {
 		// 用户不存在时也做一次等成本哈希比较，避免用响应时间区分用户名是否存在。
 		bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
@@ -463,7 +467,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword,
 		return fmt.Errorf("生成密码哈希失败: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`,
+		`UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?`,
 		string(newHash), userID); err != nil {
 		return fmt.Errorf("更新密码失败: %w", err)
 	}
@@ -472,6 +476,28 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword,
 		return fmt.Errorf("删除 refresh token 失败: %w", err)
 	}
 	return tx.Commit()
+}
+
+// ValidateAccessToken 核对 access token 对应用户的实时状态与 token_version（T7-2）。
+// 账号不存在、被禁用或版本号不匹配时返回 ErrTokenInvalid。
+func (s *Service) ValidateAccessToken(ctx context.Context, claims *Claims) error {
+	var (
+		disabled     int
+		tokenVersion int
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT disabled, token_version FROM users WHERE id = ?`, claims.UserID).
+		Scan(&disabled, &tokenVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrTokenInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("校验用户会话版本失败: %w", err)
+	}
+	if disabled != 0 || tokenVersion != claims.TokenVersion {
+		return ErrTokenInvalid
+	}
+	return nil
 }
 
 // storeRefresh 保存 refresh token 的哈希与有效期。

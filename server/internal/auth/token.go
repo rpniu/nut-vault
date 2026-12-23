@@ -26,6 +26,8 @@ type Claims struct {
 	// MustChangePassword 随 token 携带待改密标记（决策 24），供中间件拦截时免查库。
 	// 改密后签发的 token 该字段为 false，故客户端改密后需重新登录。
 	MustChangePassword bool `json:"mcp"`
+	// TokenVersion 用于实时吊销：与库中 users.token_version 不一致时立即拒绝（T7-2）。
+	TokenVersion int `json:"tv"`
 	jwt.RegisteredClaims
 }
 
@@ -45,6 +47,7 @@ func (s *Service) signAccess(u *User) (string, error) {
 		Username:           u.Username,
 		Role:               u.Role,
 		MustChangePassword: u.MustChangePassword,
+		TokenVersion:       u.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			Subject:   strconv.FormatInt(u.ID, 10),

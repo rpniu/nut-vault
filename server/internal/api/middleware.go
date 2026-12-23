@@ -141,6 +141,11 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, msgUnauthorized)
 			return
 		}
+		// 实时吊销校验（T7-2）：禁用、删号、降权、改密或重置密码后旧 access token 立即失效。
+		if err := s.auth.ValidateAccessToken(r.Context(), claims); err != nil {
+			writeError(w, http.StatusUnauthorized, msgUnauthorized)
+			return
+		}
 
 		id := identity{
 			UserID:             claims.UserID,
