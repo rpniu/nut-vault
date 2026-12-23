@@ -10,20 +10,36 @@ import (
 
 // sevenZipArchive 是 7z 压缩包的只读视图。
 type sevenZipArchive struct {
-	rc        *sevenzip.ReadCloser
-	encrypted bool
-	entries   []Entry
-	files     map[string]*sevenzip.File
+	rc          *sevenzip.ReadCloser
+	encrypted   bool
+	hasPassword bool
+	entries     []Entry
+	files       map[string]*sevenzip.File
 }
 
 // openSevenZip 打开 7z 压缩包。
 //
-// 先按未加密打开：能列出条目即视为未加密包。打开失败且错误提示涉及加密时，
-// 再按是否提供密码区分「需要密码」与「密码错误」。
+// 先按未加密打开：能列出条目时再试读首条目区分未加密与仅数据加密。
+// 若为仅数据加密且调用方提供了密码，则用密码重新打开；头部加密时则直接用密码打开。
 func openSevenZip(path, password string) (Archive, error) {
 	rc, err := sevenzip.OpenReader(path)
 	if err == nil {
-		return newSevenZipArchive(rc, false)
+		a, err := newSevenZipArchive(rc, false, false)
+		if err != nil {
+			return nil, err
+		}
+		if a.encrypted && password != "" {
+			a.Close()
+			rc, err = sevenzip.OpenReaderWithPassword(path, password)
+			if err != nil {
+				if isSevenZipEncrypted(err) {
+					return nil, ErrWrongPassword
+				}
+				return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+			}
+			return newSevenZipArchive(rc, true, true)
+		}
+		return a, nil
 	}
 	if !isSevenZipEncrypted(err) {
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
@@ -39,14 +55,15 @@ func openSevenZip(path, password string) (Archive, error) {
 		}
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
-	return newSevenZipArchive(rc, true)
+	return newSevenZipArchive(rc, true, true)
 }
 
-func newSevenZipArchive(rc *sevenzip.ReadCloser, encrypted bool) (Archive, error) {
+func newSevenZipArchive(rc *sevenzip.ReadCloser, encrypted, hasPassword bool) (*sevenZipArchive, error) {
 	a := &sevenZipArchive{
-		rc:        rc,
-		encrypted: encrypted,
-		files:     make(map[string]*sevenzip.File, len(rc.File)),
+		rc:          rc,
+		encrypted:   encrypted,
+		hasPassword: hasPassword,
+		files:       make(map[string]*sevenzip.File, len(rc.File)),
 	}
 	for _, f := range rc.File {
 		name := normalizeName(f.Name)
@@ -118,6 +135,9 @@ func (a *sevenZipArchive) Open(name string) (io.ReadCloser, error) {
 	rc, err := f.Open()
 	if err != nil {
 		if isSevenZipEncrypted(err) {
+			if !a.hasPassword {
+				return nil, ErrPasswordRequired
+			}
 			return nil, ErrWrongPassword
 		}
 		return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)

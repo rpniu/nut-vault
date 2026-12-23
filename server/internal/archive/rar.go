@@ -10,6 +10,7 @@ import (
 
 // rarArchive 是 rar 压缩包的只读视图。
 type rarArchive struct {
+	path      string
 	entries   []Entry
 	files     map[string]*rardecode.File
 	encrypted bool
@@ -33,6 +34,7 @@ func openRar(path, password string) (Archive, error) {
 	}
 
 	a := &rarArchive{
+		path:     path,
 		files:    make(map[string]*rardecode.File, len(files)),
 		password: password,
 	}
@@ -87,13 +89,20 @@ func (a *rarArchive) Close() error { return nil }
 // Open 返回指定条目的内容流。
 //
 // 加密条目在未提供密码时返回 ErrPasswordRequired，密码不正确时返回 ErrWrongPassword。
+// solid 条目依赖前序文件解码结果，rardecode 的 File.Open 不支持随机读取，
+// 因此改走 OpenReader + Next 顺序解码（见 docs/rar-encryption-verification.md 第 6 节）。
 func (a *rarArchive) Open(name string) (io.ReadCloser, error) {
-	f, ok := a.files[normalizeName(name)]
+	target := normalizeName(name)
+	f, ok := a.files[target]
 	if !ok || f.IsDir {
 		return nil, ErrEntryNotFound
 	}
 	if f.Encrypted && a.password == "" {
 		return nil, ErrPasswordRequired
+	}
+
+	if f.Solid {
+		return a.openSolid(target)
 	}
 
 	rc, err := f.Open()
@@ -102,6 +111,40 @@ func (a *rarArchive) Open(name string) (io.ReadCloser, error) {
 	}
 	// 数据加密的包在读取阶段才会发现密码错误，因此读取错误也要映射。
 	return &rarEntryReader{rc: rc, password: a.password}, nil
+}
+
+// openSolid 通过顺序解码定位 solid rar 中的目标条目。
+func (a *rarArchive) openSolid(target string) (io.ReadCloser, error) {
+	opts := []rardecode.Option{}
+	if a.password != "" {
+		opts = append(opts, rardecode.Password(a.password))
+	}
+	rc, err := rardecode.OpenReader(a.path, opts...)
+	if err != nil {
+		return nil, rarError(err, a.password)
+	}
+
+	for {
+		hdr, err := rc.Next()
+		if err != nil {
+			_ = rc.Close()
+			if errors.Is(err, io.EOF) {
+				return nil, ErrEntryNotFound
+			}
+			return nil, rarError(err, a.password)
+		}
+		if hdr.IsDir {
+			continue
+		}
+		if normalizeName(hdr.Name) == target {
+			return &rarEntryReader{rc: rc, password: a.password}, nil
+		}
+		// solid 归档必须消费前序条目数据才能维持后续解压字典一致。
+		if _, err := io.Copy(io.Discard, rc); err != nil {
+			_ = rc.Close()
+			return nil, rarError(err, a.password)
+		}
+	}
 }
 
 // rarEntryReader 把读取阶段的错误映射为对外错误。
