@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
+import '../widgets/glass_surface.dart';
 
 /// 登录页：服务端地址、用户名与密码（决策 61）。
 ///
@@ -110,91 +112,207 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final bool isDark = theme.brightness == Brightness.dark;
+    final bool testOk = _testResult?.startsWith('连接成功') ?? false;
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Icon(Icons.inventory_2_outlined, size: 56, color: scheme.primary),
-                const SizedBox(height: 12),
-                Text(
-                  'NutVault',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+      body: Stack(
+        children: <Widget>[
+          // 柔和的环境光背景，为登录卡片提供克制的纵深感。
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0, -0.75),
+                  radius: 1.15,
+                  colors: isDark
+                      ? <Color>[
+                          const Color(0xFF132238),
+                          const Color(0xFF000000),
+                        ]
+                      : <Color>[
+                          const Color(0xFFE6F0FF),
+                          const Color(0xFFF2F2F7),
+                        ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '连接你的素材库',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _serverController,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: '服务端地址',
-                    hintText: 'http://192.168.1.10:8080',
-                  ),
-                  enabled: !_submitting,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _usernameController,
-                  decoration: const InputDecoration(labelText: '用户名'),
-                  autocorrect: false,
-                  enabled: !_submitting,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _passwordController,
-                  decoration: const InputDecoration(labelText: '密码'),
-                  obscureText: true,
-                  onSubmitted: (_) => _submit(),
-                  enabled: !_submitting,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    TextButton.icon(
-                      onPressed: _testing ? null : _testConnection,
-                      icon: const Icon(Icons.wifi_tethering, size: 18),
-                      label: Text(_testing ? '测试中…' : '测试连接'),
-                    ),
-                    const Spacer(),
-                    if (_testResult != null)
-                      Flexible(
-                        child: Text(
-                          _testResult!,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: _testResult!.startsWith('连接成功') ? scheme.primary : scheme.error,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                if (_error != null) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Text(_error!, style: TextStyle(color: scheme.error)),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _submitting ? null : _submit,
-                  child: Text(_submitting ? '登录中…' : '登录'),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Center(
+                        child: Container(
+                          width: 68,
+                          height: 68,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isDark
+                                  ? const <Color>[Color(0xFF3DA2FF), Color(0xFF0A6AD8)]
+                                  : const <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: scheme.primary.withValues(alpha: isDark ? 0.35 : 0.28),
+                                blurRadius: 24,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(Icons.inventory_2_rounded, size: 34, color: Colors.white),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'NutVault',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium?.copyWith(fontSize: 28),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '连接你的素材库',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: vault.subtleCardShadow,
+                              blurRadius: 32,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            TextField(
+                              controller: _serverController,
+                              keyboardType: TextInputType.url,
+                              decoration: const InputDecoration(
+                                labelText: '服务端地址',
+                                hintText: 'http://192.168.1.10:8080',
+                                prefixIcon: Icon(Icons.dns_outlined, size: 19),
+                              ),
+                              enabled: !_submitting,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _usernameController,
+                              decoration: const InputDecoration(
+                                labelText: '用户名',
+                                prefixIcon: Icon(Icons.person_outline_rounded, size: 19),
+                              ),
+                              autocorrect: false,
+                              textInputAction: TextInputAction.next,
+                              enabled: !_submitting,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _passwordController,
+                              decoration: const InputDecoration(
+                                labelText: '密码',
+                                prefixIcon: Icon(Icons.lock_outline_rounded, size: 19),
+                              ),
+                              obscureText: true,
+                              onSubmitted: (_) => _submit(),
+                              enabled: !_submitting,
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: <Widget>[
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: const Size(0, 34),
+                                  ),
+                                  onPressed: _testing ? null : _testConnection,
+                                  icon: _testing
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.wifi_tethering_rounded, size: 16),
+                                  label: Text(_testing ? '测试中…' : '测试连接'),
+                                ),
+                                const Spacer(),
+                                if (_testResult != null)
+                                  Flexible(
+                                    child: StatusPill(
+                                      label: _testResult!,
+                                      color: testOk ? vault.success : scheme.error,
+                                      icon: testOk ? Icons.check_circle_rounded : Icons.error_rounded,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (_error != null) ...<Widget>[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: scheme.error.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(Icons.error_outline_rounded, size: 16, color: scheme.error),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _error!,
+                                        style: TextStyle(fontSize: 13, color: scheme.error, fontWeight: FontWeight.w500),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 18),
+                            FilledButton(
+                              onPressed: _submitting ? null : _submit,
+                              child: _submitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Text('登录'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
 import '../../services/providers.dart';
@@ -40,6 +41,7 @@ class _TextPreviewState extends ConsumerState<TextPreview> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
     final bool truncated = widget.resource.size > _maxBytes;
 
     return FutureBuilder<String>(
@@ -54,37 +56,63 @@ class _TextPreviewState extends ConsumerState<TextPreview> {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text(message, textAlign: TextAlign.center),
+              child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
             ),
           );
         }
 
-        return Column(
-          children: <Widget>[
-            if (truncated)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                color: scheme.secondaryContainer,
-                child: Text(
-                  '文件较大，仅显示前 2 MB 内容',
-                  style: TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            children: <Widget>[
+              if (truncated) ...<Widget>[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: vault.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.info_outline_rounded, size: 16, color: vault.warning),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '文件较大，仅显示前 2 MB 内容',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: vault.warning),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: SelectableText(
-                  snapshot.data ?? '',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    height: 1.5,
+                const SizedBox(height: 10),
+              ],
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: scheme.outlineVariant, width: 0.8),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(18),
+                    child: SelectableText(
+                      snapshot.data ?? '',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        height: 1.6,
+                        color: scheme.onSurface,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );

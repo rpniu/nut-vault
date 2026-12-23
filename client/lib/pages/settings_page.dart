@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
+import '../widgets/glass_surface.dart';
 
-/// 设置页：服务端地址、主题与退出登录（决策 58、61）。
+/// 设置页：Apple Inset Grouped 风格，包含服务端地址、外观主题与退出登录（决策 58、61）。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -98,7 +100,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         content: const Text('退出后需要重新输入账号密码。'),
         actions: <Widget>[
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('退出')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('退出'),
+          ),
         ],
       ),
     );
@@ -112,93 +118,166 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
     final ThemeMode mode = ref.watch(themeModeProvider);
+    final bool isOk = (_message?.startsWith('连接成功') ?? false) || _message == '地址已保存';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('服务端', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _serverController,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(labelText: '地址'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: GlassSurface(
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.8)),
+          child: AppBar(title: const Text('设置')),
+        ),
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            children: <Widget>[
+              _sectionHeader('服务端'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      FilledButton(onPressed: _saveServerUrl, child: const Text('保存')),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: _testing ? null : _testConnection,
-                        child: Text(_testing ? '测试中…' : '测试连接'),
+                      Row(
+                        children: <Widget>[
+                          SquircleIconBadge(
+                            icon: Icons.dns_rounded,
+                            color: scheme.primary,
+                            size: 32,
+                            iconSize: 17,
+                          ),
+                          const SizedBox(width: 10),
+                          const Text('连接地址', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                          const Spacer(),
+                          if (_health != null)
+                            StatusPill(
+                              label: '在线 · ${_health!.version}',
+                              color: vault.success,
+                              icon: Icons.circle,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _serverController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(labelText: '地址'),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          FilledButton(onPressed: _saveServerUrl, child: const Text('保存')),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: _testing ? null : _testConnection,
+                            child: Text(_testing ? '测试中…' : '测试连接'),
+                          ),
+                        ],
+                      ),
+                      if (_message != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          _message!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: isOk ? vault.success : scheme.error,
+                          ),
+                        ),
+                      ],
+                      if (_health != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          '资源 ${_health!.resourceCount} 个 · 待审核 ${_health!.pendingCount} 个',
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 12.5,
+                            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              _sectionHeader('外观'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          SquircleIconBadge(
+                            icon: Icons.brightness_6_rounded,
+                            color: vault.videoTint,
+                            size: 32,
+                            iconSize: 17,
+                          ),
+                          const SizedBox(width: 10),
+                          const Text('主题模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      SegmentedButton<ThemeMode>(
+                        segments: const <ButtonSegment<ThemeMode>>[
+                          ButtonSegment<ThemeMode>(value: ThemeMode.system, label: Text('跟随系统')),
+                          ButtonSegment<ThemeMode>(value: ThemeMode.light, label: Text('亮色')),
+                          ButtonSegment<ThemeMode>(value: ThemeMode.dark, label: Text('暗色')),
+                        ],
+                        selected: <ThemeMode>{mode},
+                        onSelectionChanged: (Set<ThemeMode> selection) {
+                          ref.read(themeModeProvider.notifier).setMode(selection.first);
+                        },
                       ),
                     ],
                   ),
-                  if (_message != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(
-                      _message!,
-                      style: TextStyle(
-                        color: _message!.startsWith('连接成功') || _message == '地址已保存'
-                            ? scheme.primary
-                            : scheme.error,
-                      ),
-                    ),
-                  ],
-                  if (_health != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(
-                      '服务端 ${_health!.version} · 资源 ${_health!.resourceCount} 个 · '
-                      '待审核 ${_health!.pendingCount} 个',
-                      style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('主题', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 12),
-                  SegmentedButton<ThemeMode>(
-                    segments: const <ButtonSegment<ThemeMode>>[
-                      ButtonSegment<ThemeMode>(value: ThemeMode.system, label: Text('跟随系统')),
-                      ButtonSegment<ThemeMode>(value: ThemeMode.light, label: Text('亮色')),
-                      ButtonSegment<ThemeMode>(value: ThemeMode.dark, label: Text('暗色')),
-                    ],
-                    selected: <ThemeMode>{mode},
-                    onSelectionChanged: (Set<ThemeMode> selection) {
-                      ref.read(themeModeProvider.notifier).setMode(selection.first);
-                    },
+              const SizedBox(height: 20),
+              _sectionHeader('账号'),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: SquircleIconBadge(
+                    icon: Icons.logout_rounded,
+                    color: scheme.error,
+                    size: 32,
+                    iconSize: 17,
                   ),
-                ],
+                  title: Text(
+                    '退出登录',
+                    style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                  onTap: _signOut,
+                ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.logout, color: scheme.error),
-              title: Text('退出登录', style: TextStyle(color: scheme.error)),
-              onTap: _signOut,
-            ),
-          ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }

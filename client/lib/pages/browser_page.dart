@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../models/upload_task.dart';
@@ -17,13 +18,14 @@ import '../services/providers.dart';
 import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
 import '../widgets/directory_tree.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/resource_views.dart';
 import '../widgets/upload_panel.dart';
 import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
 
-/// 浏览页：左侧目录树与右侧内容区，窄屏改为抽屉（决策 51、53）。
+/// 浏览页：宽屏采用 Finder 式侧栏 + 毛玻璃顶栏分栏布局，窄屏改为抽屉（决策 51、53）。
 class BrowserPage extends ConsumerStatefulWidget {
   const BrowserPage({super.key, this.user});
 
@@ -246,6 +248,18 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     }
   }
 
+  void _openSearch() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SearchPage()),
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+    );
+  }
+
   void _notify(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -258,103 +272,354 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     final bool wide = MediaQuery.sizeOf(context).width >= 900;
     final String path = ref.watch(currentPathProvider);
     final int runningUploads =
-        ref.watch(uploadQueueProvider).where((task) => !task.state.isTerminal).length;
+        ref.watch(uploadQueueProvider).where((UploadTask task) => !task.state.isTerminal).length;
 
     // 登录过期时回到登录页。
-    ref.listen<AsyncValue<ResourceListState>>(resourceListProvider, (AsyncValue<ResourceListState>? previous, AsyncValue<ResourceListState> next) {
-      final Object? error = next.error;
-      if (error is AuthExpiredException) {
-        ref.read(authProvider.notifier).expired();
-      }
-    });
+    ref.listen<AsyncValue<ResourceListState>>(
+      resourceListProvider,
+      (AsyncValue<ResourceListState>? previous, AsyncValue<ResourceListState> next) {
+        final Object? error = next.error;
+        if (error is AuthExpiredException) {
+          ref.read(authProvider.notifier).expired();
+        }
+      },
+    );
+
+    if (wide) {
+      return Scaffold(
+        body: Row(
+          children: <Widget>[
+            _desktopSidebar(),
+            Expanded(
+              child: _desktopWorkspace(path, runningUploads),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
-      appBar: AppBar(
-        leading: wide
-            ? null
-            : Builder(
-                builder: (BuildContext context) => IconButton(
-                  icon: const Icon(Icons.menu),
-                  tooltip: '目录',
-                  onPressed: () => Scaffold.of(context).openDrawer(),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: GlassSurface(
+          border: Border(
+            bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
+          ),
+          child: AppBar(
+            leading: Builder(
+              builder: (BuildContext context) => IconButton(
+                icon: const Icon(Icons.menu_rounded),
+                tooltip: '目录',
+                onPressed: () => Scaffold.of(context).openDrawer(),
+              ),
+            ),
+            title: Text(pathLabel(path)),
+            actions: <Widget>[
+              if (path != '/')
+                IconButton(
+                  icon: const Icon(Icons.arrow_upward_rounded),
+                  tooltip: '上一级',
+                  onPressed: _goUp,
                 ),
+              IconButton(
+                icon: const Icon(Icons.search_rounded),
+                tooltip: '搜索',
+                onPressed: _openSearch,
               ),
-        title: Text(wide ? 'NutVault' : pathLabel(path)),
-        actions: <Widget>[
-          if (!wide && path != '/')
-            IconButton(icon: const Icon(Icons.arrow_upward), tooltip: '上一级', onPressed: _goUp),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: '刷新',
-            onPressed: _refresh,
-          ),
-          IconButton(
-            icon: const Icon(Icons.upload_file),
-            tooltip: '上传',
-            onPressed: _pickAndUpload,
-          ),
-          if (supportsDirectoryTransfer) ...<Widget>[
-            IconButton(
-              icon: const Icon(Icons.drive_folder_upload),
-              tooltip: '上传文件夹',
-              onPressed: _pickFolderAndUpload,
-            ),
-            IconButton(
-              icon: const Icon(Icons.cloud_download_outlined),
-              tooltip: '下载当前目录',
-              onPressed: _downloadCurrentDirectory,
-            ),
-          ],
-          if (runningUploads > 0)
-            IconButton(
-              tooltip: '上传队列',
-              onPressed: _openUploadPanel,
-              icon: Badge(
-                label: Text('$runningUploads'),
-                child: const Icon(Icons.cloud_upload_outlined),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded),
+                tooltip: '刷新',
+                onPressed: _refresh,
               ),
-            ),
-          IconButton(
-            icon: const Icon(Icons.search),
-            tooltip: '搜索',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SearchPage()),
-            ),
+              if (runningUploads > 0) _uploadQueueButton(runningUploads),
+              _moreMenu(compact: true),
+            ],
           ),
-          _sortButton(),
-          IconButton(
-            icon: Icon(ref.watch(viewModeProvider) == BrowserViewMode.list ? Icons.grid_view : Icons.view_list),
-            tooltip: '切换视图',
-            onPressed: () => ref.read(viewModeProvider.notifier).toggle(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: '设置',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-            ),
-          ),
-        ],
+        ),
       ),
-      drawer: wide ? null : _drawer(),
-      body: Row(
-        children: <Widget>[
-          if (wide) ...<Widget>[
-            SizedBox(width: 260, child: DirectoryTree()),
-            const VerticalDivider(width: 1),
+      drawer: _drawer(),
+      body: _content(wide: false),
+    );
+  }
+
+  /// 宽屏左侧 Finder 风格导航栏：品牌标识、目录树、底部用户与设置入口。
+  Widget _desktopSidebar() {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final String username = widget.user?.username ?? '已登录';
+
+    return Container(
+      width: 248,
+      decoration: BoxDecoration(
+        color: vault.sidebarBackground,
+        border: Border(
+          right: BorderSide(color: scheme.outlineVariant, width: 0.8),
+        ),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 14, 12),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.inventory_2_rounded, size: 17, color: Colors.white),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'NutVault',
+                    style: theme.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+            const Expanded(child: DirectoryTree()),
+            Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: <Widget>[
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: scheme.primary.withValues(alpha: 0.14),
+                    child: Text(
+                      username.isEmpty ? 'U' : username[0].toUpperCase(),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.primary),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      username,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: scheme.onSurface),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.settings_outlined, size: 19),
+                    tooltip: '设置',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _openSettings,
+                  ),
+                ],
+              ),
+            ),
           ],
-          Expanded(child: _content(wide)),
-        ],
+        ),
       ),
     );
   }
 
+  /// 宽屏右侧主工作区：顶部悬浮毛玻璃工具栏 + 内容画布。
+  Widget _desktopWorkspace(String path, int runningUploads) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool isList = ref.watch(viewModeProvider) == BrowserViewMode.list;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        GlassSurface(
+          border: Border(
+            bottom: BorderSide(color: scheme.outlineVariant, width: 0.8),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: <Widget>[
+              Expanded(child: const BreadcrumbsBar()),
+              const SizedBox(width: 12),
+              if (runningUploads > 0) ...<Widget>[
+                _uploadQueueButton(runningUploads),
+                const SizedBox(width: 4),
+              ],
+              _toolbarIconButton(
+                icon: Icons.search_rounded,
+                tooltip: '搜索',
+                onPressed: _openSearch,
+              ),
+              _toolbarIconButton(
+                icon: Icons.refresh_rounded,
+                tooltip: '刷新',
+                onPressed: _refresh,
+              ),
+              _sortButton(),
+              _toolbarIconButton(
+                icon: isList ? Icons.grid_view : Icons.view_list,
+                tooltip: '切换视图',
+                onPressed: () => ref.read(viewModeProvider.notifier).toggle(),
+              ),
+              _moreMenu(compact: false),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                  textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                onPressed: _pickAndUpload,
+                icon: const Icon(Icons.upload_file_rounded, size: 17),
+                label: const Text('上传'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _content(wide: true)),
+      ],
+    );
+  }
+
+  Widget _toolbarIconButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      icon: Icon(icon, size: 20),
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      onPressed: onPressed,
+    );
+  }
+
+  Widget _uploadQueueButton(int runningUploads) {
+    return IconButton(
+      tooltip: '上传队列',
+      visualDensity: VisualDensity.compact,
+      onPressed: _openUploadPanel,
+      icon: Badge(
+        label: Text('$runningUploads'),
+        child: const Icon(Icons.cloud_upload_outlined, size: 20),
+      ),
+    );
+  }
+
+  /// 收纳低频操作至“更多”菜单，保持顶栏克制清爽。
+  Widget _moreMenu({required bool compact}) {
+    return PopupMenuButton<String>(
+      tooltip: '更多操作',
+      icon: const Icon(Icons.more_horiz_rounded, size: 20),
+      onSelected: (String value) {
+        switch (value) {
+          case 'upload':
+            _pickAndUpload();
+            break;
+          case 'upload_folder':
+            _pickFolderAndUpload();
+            break;
+          case 'download_dir':
+            _downloadCurrentDirectory();
+            break;
+          case 'toggle_view':
+            ref.read(viewModeProvider.notifier).toggle();
+            break;
+          case 'sort_name':
+            _applySort('name');
+            break;
+          case 'sort_modified':
+            _applySort('modified');
+            break;
+          case 'sort_size':
+            _applySort('size');
+            break;
+          case 'settings':
+            _openSettings();
+            break;
+        }
+      },
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        if (compact) ...<PopupMenuEntry<String>>[
+          const PopupMenuItem<String>(
+            value: 'upload',
+            child: _MenuEntry(icon: Icons.upload_file_rounded, label: '上传文件'),
+          ),
+          PopupMenuItem<String>(
+            value: 'toggle_view',
+            child: _MenuEntry(
+              icon: ref.read(viewModeProvider) == BrowserViewMode.list ? Icons.grid_view : Icons.view_list,
+              label: ref.read(viewModeProvider) == BrowserViewMode.list ? '网格视图' : '列表视图',
+            ),
+          ),
+          const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: 'sort_name',
+            child: _MenuEntry(icon: Icons.sort_by_alpha_rounded, label: '按名称排序'),
+          ),
+          const PopupMenuItem<String>(
+            value: 'sort_modified',
+            child: _MenuEntry(icon: Icons.schedule_rounded, label: '按修改时间排序'),
+          ),
+          const PopupMenuItem<String>(
+            value: 'sort_size',
+            child: _MenuEntry(icon: Icons.data_usage_rounded, label: '按大小排序'),
+          ),
+        ],
+        if (supportsDirectoryTransfer) ...<PopupMenuEntry<String>>[
+          if (compact) const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: 'upload_folder',
+            child: _MenuEntry(icon: Icons.drive_folder_upload_rounded, label: '上传文件夹'),
+          ),
+          const PopupMenuItem<String>(
+            value: 'download_dir',
+            child: _MenuEntry(icon: Icons.cloud_download_outlined, label: '下载当前目录'),
+          ),
+        ],
+        if (compact) ...<PopupMenuEntry<String>>[
+          const PopupMenuDivider(),
+          const PopupMenuItem<String>(
+            value: 'settings',
+            child: _MenuEntry(icon: Icons.settings_outlined, label: '设置'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  void _applySort(String field) {
+    final SortOption sort = ref.read(sortProvider);
+    final SortNotifier notifier = ref.read(sortProvider.notifier);
+    if (sort.field == field) {
+      notifier.toggleOrder();
+    } else {
+      notifier.setField(field);
+    }
+  }
+
   Widget _drawer() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Drawer(
+      backgroundColor: context.vaultColors.sidebarBackground,
       child: SafeArea(
         child: Column(
           children: <Widget>[
             ListTile(
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
+                  ),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.inventory_2_rounded, size: 19, color: Colors.white),
+              ),
               title: Text('NutVault', style: Theme.of(context).textTheme.titleMedium),
               subtitle: Text(widget.user?.username ?? ''),
               trailing: IconButton(
@@ -362,20 +627,18 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                 tooltip: '设置',
                 onPressed: () {
                   Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-                  );
+                  _openSettings();
                 },
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
             Expanded(
               child: DirectoryTree(onSelected: () => Navigator.of(context).pop()),
             ),
-            const Divider(height: 1),
+            Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
             ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('退出登录'),
+              leading: Icon(Icons.logout_rounded, color: scheme.error),
+              title: Text('退出登录', style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
               onTap: () async {
                 Navigator.of(context).pop();
                 await ref.read(authProvider.notifier).signOut();
@@ -387,43 +650,43 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  Widget _content(bool wide) {
+  Widget _content({required bool wide}) {
     final AsyncValue<ResourceListState> async = ref.watch(resourceListProvider);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (wide)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: BreadcrumbsBar(),
-          ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _refresh,
-            child: async.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (Object error, StackTrace _) => _errorView(error),
-              data: (ResourceListState data) => _listView(data),
-            ),
-          ),
-        ),
-      ],
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: async.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object error, StackTrace _) => _errorView(error),
+        data: (ResourceListState data) => _listView(data),
+      ),
     );
   }
 
   Widget _errorView(Object error) {
     final String message = error is ApiException ? error.message : '$error';
     final bool expired = error is AuthExpiredException;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return ListView(
       padding: const EdgeInsets.all(24),
       children: <Widget>[
-        const SizedBox(height: 60),
-        Icon(Icons.cloud_off, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(height: 12),
-        Text(message, textAlign: TextAlign.center),
+        const SizedBox(height: 80),
+        Center(
+          child: SquircleIconBadge(
+            icon: Icons.cloud_off_rounded,
+            color: scheme.error,
+            size: 64,
+            iconSize: 30,
+          ),
+        ),
         const SizedBox(height: 16),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 15, color: scheme.onSurface),
+        ),
+        const SizedBox(height: 20),
         Center(
           child: FilledButton(
             onPressed: expired
@@ -437,14 +700,32 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   Widget _listView(ResourceListState data) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     if (data.items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(24),
         children: <Widget>[
-          const SizedBox(height: 60),
-          Icon(Icons.folder_open_outlined, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          Text('该目录为空', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 90),
+          Center(
+            child: SquircleIconBadge(
+              icon: Icons.folder_open_rounded,
+              color: scheme.primary,
+              size: 68,
+              iconSize: 34,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            '该目录为空',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '点击右上角「上传」添加文件或媒体素材',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+          ),
         ],
       );
     }
@@ -481,7 +762,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
               '共 ${data.total} 项',
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: scheme.onSurfaceVariant,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
             ),
           ),
       ],
@@ -499,15 +784,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
     return PopupMenuButton<String>(
       tooltip: '排序',
-      icon: const Icon(Icons.sort),
-      onSelected: (String field) {
-        final SortNotifier notifier = ref.read(sortProvider.notifier);
-        if (sort.field == field) {
-          notifier.toggleOrder();
-        } else {
-          notifier.setField(field);
-        }
-      },
+      icon: const Icon(Icons.sort, size: 20),
+      onSelected: _applySort,
       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
         _sortItem('name', '名称', sort),
         _sortItem('modified', '修改时间', sort),
@@ -518,15 +796,46 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   PopupMenuItem<String> _sortItem(String field, String label, SortOption sort) {
     final bool active = sort.field == field;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return PopupMenuItem<String>(
       value: field,
       child: Row(
         children: <Widget>[
-          Expanded(child: Text(label)),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                color: active ? scheme.primary : scheme.onSurface,
+              ),
+            ),
+          ),
           if (active)
-            Icon(sort.ascending ? Icons.arrow_upward : Icons.arrow_downward, size: 16),
+            Icon(
+              sort.ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+              size: 16,
+              color: scheme.primary,
+            ),
         ],
       ),
+    );
+  }
+}
+
+class _MenuEntry extends StatelessWidget {
+  const _MenuEntry({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(width: 10),
+        Text(label),
+      ],
     );
   }
 }
@@ -540,6 +849,7 @@ class _DirectoryDownloadDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return AlertDialog(
       title: const Text('下载目录'),
       content: ValueListenableBuilder<DirectoryDownloadProgress>(
@@ -550,16 +860,29 @@ class _DirectoryDownloadDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              LinearProgressIndicator(value: counting ? null : value.done / value.total),
-              const SizedBox(height: 12),
-              Text(counting ? '正在统计文件…' : '${value.done} / ${value.total} 个文件'),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  minHeight: 6,
+                  value: counting ? null : value.done / value.total,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                counting ? '正在统计文件…' : '${value.done} / ${value.total} 个文件',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
               if (value.name.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 4),
                 Text(
                   value.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                 ),
               ],
             ],

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/browser_providers.dart';
@@ -15,34 +16,69 @@ class DirectoryTree extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<Resource>> roots = ref.watch(directoryChildrenProvider('/'));
+    final String currentPath = ref.watch(currentPathProvider);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool rootSelected = currentPath == '/';
 
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       children: <Widget>[
-        ListTile(
-          dense: true,
-          leading: const Icon(Icons.home_outlined, size: 18),
-          title: const Text('根目录'),
-          selected: ref.watch(currentPathProvider) == '/',
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+          child: Text(
+            '位置',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        _SidebarRow(
+          selected: rootSelected,
+          leading: Icon(
+            Icons.home_rounded,
+            size: 18,
+            color: rootSelected ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+          label: '根目录',
+          indent: 10,
           onTap: () {
             ref.read(currentPathProvider.notifier).enter('/');
             onSelected?.call();
           },
         ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+          child: Text(
+            '文件夹',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
         ...roots.when(
           data: (List<Resource> dirs) => dirs
-              .map((Resource dir) => _DirectoryNode(directory: dir, depth: 1, onSelected: onSelected))
+              .map((Resource dir) => _DirectoryNode(directory: dir, depth: 0, onSelected: onSelected))
               .toList(),
           loading: () => <Widget>[
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
+              padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
             ),
           ],
           error: (Object error, StackTrace _) => <Widget>[
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Text('目录加载失败：$error', style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+              child: Text(
+                '目录加载失败：$error',
+                style: TextStyle(color: scheme.error, fontSize: 12),
+              ),
             ),
           ],
         ),
@@ -51,9 +87,84 @@ class DirectoryTree extends ConsumerWidget {
   }
 }
 
+/// Finder 风格的圆角胶囊侧栏项。
+class _SidebarRow extends StatelessWidget {
+  const _SidebarRow({
+    required this.selected,
+    required this.leading,
+    required this.label,
+    required this.onTap,
+    this.indent = 8,
+    this.chevron,
+    this.count,
+  });
+
+  final bool selected;
+  final Widget leading;
+  final String label;
+  final VoidCallback onTap;
+  final double indent;
+  final Widget? chevron;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? scheme.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        hoverColor: selected
+            ? scheme.primaryContainer
+            : scheme.onSurface.withValues(alpha: 0.05),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.only(left: indent, right: 10, top: 7, bottom: 7),
+          child: Row(
+            children: <Widget>[
+              if (chevron != null) ...<Widget>[
+                chevron!,
+                const SizedBox(width: 2),
+              ],
+              leading,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    letterSpacing: -0.1,
+                    color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (count != null) ...<Widget>[
+                const SizedBox(width: 6),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 目录树中的一层节点。
 class _DirectoryNode extends ConsumerStatefulWidget {
-  const _DirectoryNode({required this.directory, this.depth = 1, this.onSelected});
+  const _DirectoryNode({required this.directory, this.depth = 0, this.onSelected});
 
   final Resource directory;
   final int depth;
@@ -71,54 +182,42 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
     final String path = widget.directory.path;
     final bool selected = ref.watch(currentPathProvider) == path;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        InkWell(
+        _SidebarRow(
+          selected: selected,
+          indent: 4.0 + widget.depth * 14,
+          chevron: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: AnimatedRotation(
+                turns: _expanded ? 0.25 : 0,
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          leading: Icon(
+            _expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+            size: 18,
+            color: selected ? scheme.primary : vault.folderTint.withValues(alpha: 0.85),
+          ),
+          label: widget.directory.name,
+          count: widget.directory.itemCount,
           onTap: () {
             ref.read(currentPathProvider.notifier).enter(path);
             widget.onSelected?.call();
           },
-          child: Padding(
-            padding: EdgeInsets.only(left: 8.0 + widget.depth * 14, right: 8, top: 6, bottom: 6),
-            child: Row(
-              children: <Widget>[
-                InkWell(
-                  onTap: () => setState(() => _expanded = !_expanded),
-                  child: Icon(
-                    _expanded ? Icons.expand_more : Icons.chevron_right,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Icon(
-                  _expanded ? Icons.folder_open : Icons.folder_outlined,
-                  size: 18,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    widget.directory.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: selected ? scheme.primary : null,
-                      fontWeight: selected ? FontWeight.w600 : null,
-                    ),
-                  ),
-                ),
-                if (widget.directory.itemCount != null)
-                  Text(
-                    '${widget.directory.itemCount}',
-                    style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                  ),
-              ],
-            ),
-          ),
         ),
         if (_expanded) _children(),
       ],
@@ -132,8 +231,14 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
       data: (List<Resource> dirs) {
         if (dirs.isEmpty) {
           return Padding(
-            padding: EdgeInsets.only(left: 30.0 + widget.depth * 14),
-            child: Text('（无子目录）', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            padding: EdgeInsets.only(left: 34.0 + widget.depth * 14, top: 4, bottom: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '无子目录',
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),
           );
         }
         return Column(
@@ -148,12 +253,18 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
         );
       },
       loading: () => Padding(
-        padding: EdgeInsets.only(left: 30.0 + widget.depth * 14, top: 6, bottom: 6),
-        child: const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        padding: EdgeInsets.only(left: 34.0 + widget.depth * 14, top: 6, bottom: 6),
+        child: const Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
       ),
       error: (Object error, StackTrace _) => Padding(
-        padding: EdgeInsets.only(left: 30.0 + widget.depth * 14),
-        child: Text('加载失败', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
+        padding: EdgeInsets.only(left: 34.0 + widget.depth * 14, top: 4, bottom: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text('加载失败', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
+        ),
       ),
     );
   }
@@ -167,6 +278,7 @@ class BreadcrumbsBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final String path = ref.watch(currentPathProvider);
     final List<({String label, String path})> crumbs = breadcrumbsOf(path);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -174,12 +286,16 @@ class BreadcrumbsBar extends ConsumerWidget {
         children: <Widget>[
           for (int i = 0; i < crumbs.length; i++) ...<Widget>[
             if (i > 0)
-              Icon(Icons.chevron_right, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Icon(Icons.chevron_right_rounded, size: 16, color: scheme.onSurfaceVariant.withValues(alpha: 0.7)),
+              ),
             TextButton(
               style: TextButton.styleFrom(
                 minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onPressed: i == crumbs.length - 1
                   ? null
@@ -188,7 +304,9 @@ class BreadcrumbsBar extends ConsumerWidget {
                 crumbs[i].label,
                 style: TextStyle(
                   fontSize: 13,
-                  color: i == crumbs.length - 1 ? Theme.of(context).colorScheme.onSurface : null,
+                  letterSpacing: -0.1,
+                  fontWeight: i == crumbs.length - 1 ? FontWeight.w600 : FontWeight.w500,
+                  color: i == crumbs.length - 1 ? scheme.onSurface : scheme.onSurfaceVariant,
                 ),
               ),
             ),

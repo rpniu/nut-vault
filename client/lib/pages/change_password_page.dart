@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
@@ -71,66 +72,140 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final bool isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Icon(Icons.lock_reset_outlined, size: 56, color: scheme.primary),
-                const SizedBox(height: 12),
-                Text(
-                  '修改密码',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+      body: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0, -0.75),
+                  radius: 1.15,
+                  colors: isDark
+                      ? const <Color>[Color(0xFF132238), Color(0xFF000000)]
+                      : const <Color>[Color(0xFFE6F0FF), Color(0xFFF2F2F7)],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '首次登录或密码被重置后需先修改密码',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _oldController,
-                  decoration: const InputDecoration(labelText: '当前密码'),
-                  obscureText: true,
-                  enabled: !_submitting,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _newController,
-                  decoration: const InputDecoration(labelText: '新密码'),
-                  obscureText: true,
-                  enabled: !_submitting,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _confirmController,
-                  decoration: const InputDecoration(labelText: '确认新密码'),
-                  obscureText: true,
-                  onSubmitted: (_) => _submit(),
-                  enabled: !_submitting,
-                ),
-                if (_error != null) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Text(_error!, style: TextStyle(color: scheme.error)),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: _submitting ? null : _submit,
-                  child: Text(_submitting ? '提交中…' : '修改并重新登录'),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Icon(Icons.lock_reset_rounded, size: 32, color: scheme.primary),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        '修改密码',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineSmall?.copyWith(fontSize: 26),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '首次登录或密码被重置后需先修改密码',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14),
+                      ),
+                      const SizedBox(height: 26),
+                      Container(
+                        padding: const EdgeInsets.all(22),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(
+                              color: vault.subtleCardShadow,
+                              blurRadius: 32,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            TextField(
+                              controller: _oldController,
+                              decoration: const InputDecoration(
+                                labelText: '当前密码',
+                                prefixIcon: Icon(Icons.lock_outline_rounded, size: 19),
+                              ),
+                              obscureText: true,
+                              textInputAction: TextInputAction.next,
+                              enabled: !_submitting,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _newController,
+                              decoration: const InputDecoration(
+                                labelText: '新密码',
+                                prefixIcon: Icon(Icons.key_rounded, size: 19),
+                              ),
+                              obscureText: true,
+                              textInputAction: TextInputAction.next,
+                              enabled: !_submitting,
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _confirmController,
+                              decoration: const InputDecoration(
+                                labelText: '确认新密码',
+                                prefixIcon: Icon(Icons.check_circle_outline_rounded, size: 19),
+                              ),
+                              obscureText: true,
+                              onSubmitted: (_) => _submit(),
+                              enabled: !_submitting,
+                            ),
+                            if (_error != null) ...<Widget>[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: scheme.error.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  _error!,
+                                  style: TextStyle(fontSize: 13, color: scheme.error, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 18),
+                            FilledButton(
+                              onPressed: _submitting ? null : _submit,
+                              child: Text(_submitting ? '提交中…' : '修改并重新登录'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

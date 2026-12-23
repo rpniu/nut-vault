@@ -6,8 +6,9 @@ import 'package:pdfx/pdfx.dart';
 
 import '../../models/resource.dart';
 import '../../services/providers.dart';
+import '../glass_surface.dart';
 
-/// PDF 预览：应用内渲染、双指缩放、翻页与页码跳转（决策 65）。
+/// PDF 预览：应用内渲染、双指缩放与底部悬浮毛玻璃页码胶囊（决策 65）。
 class PdfPreview extends ConsumerStatefulWidget {
   const PdfPreview({super.key, required this.resource});
 
@@ -55,11 +56,12 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     if (_error != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(_error!, textAlign: TextAlign.center),
+          child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
         ),
       );
     }
@@ -69,46 +71,69 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Column(
+    return Stack(
       children: <Widget>[
-        Expanded(
+        Positioned.fill(
           child: PdfViewPinch(
             controller: controller,
             onPageChanged: (int page) => setState(() => _page = page),
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
-          ),
-          child: Row(
-            children: <Widget>[
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                tooltip: '上一页',
-                onPressed: _page > 1 ? () => controller.jumpToPage(_page - 1) : null,
-              ),
-              Expanded(
-                child: Slider(
-                  value: _page.toDouble().clamp(1, _pageCount <= 0 ? 1 : _pageCount.toDouble()),
-                  min: 1,
-                  max: _pageCount <= 0 ? 1 : _pageCount.toDouble(),
-                  divisions: _pageCount > 1 ? _pageCount - 1 : null,
-                  label: '第 $_page 页',
-                  onChanged: _pageCount > 1
-                      ? (double value) => controller.jumpToPage(value.round())
-                      : null,
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: 16,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: GlassSurface(
+                  borderRadius: BorderRadius.circular(999),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Row(
+                    children: <Widget>[
+                      IconButton(
+                        icon: const Icon(Icons.chevron_left_rounded),
+                        tooltip: '上一页',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _page > 1 ? () => controller.jumpToPage(_page - 1) : null,
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: _page.toDouble().clamp(1, _pageCount <= 0 ? 1 : _pageCount.toDouble()),
+                          min: 1,
+                          max: _pageCount <= 0 ? 1 : _pageCount.toDouble(),
+                          divisions: _pageCount > 1 ? _pageCount - 1 : null,
+                          label: '第 $_page 页',
+                          onChanged: _pageCount > 1
+                              ? (double value) => controller.jumpToPage(value.round())
+                              : null,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.chevron_right_rounded),
+                        tooltip: '下一页',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _page < _pageCount ? () => controller.jumpToPage(_page + 1) : null,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          '$_page / $_pageCount',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right),
-                tooltip: '下一页',
-                onPressed: _page < _pageCount ? () => controller.jumpToPage(_page + 1) : null,
-              ),
-              Text('$_page / $_pageCount', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            ],
+            ),
           ),
         ),
       ],

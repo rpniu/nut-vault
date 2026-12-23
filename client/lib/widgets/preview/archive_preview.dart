@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme.dart';
 import '../../format/display.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
 import '../../services/providers.dart';
 import '../../services/secret_service.dart';
+import '../glass_surface.dart';
 
 /// 压缩包预览：左侧目录树、右侧就地预览，加密包先输密码（决策 19、22、66、67）。
 class ArchivePreview extends ConsumerStatefulWidget {
@@ -140,79 +142,144 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
 
     final ArchiveInfo info = _info!;
     final List<ArchiveEntryInfo> files = info.entries.where((ArchiveEntryInfo e) => !e.isDir).toList();
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
 
-    return Column(
-      children: <Widget>[
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-          child: Text(
-            '${info.format.toUpperCase()} · ${info.totalEntries} 项 · ${formatBytes(info.uncompressedSize)}'
-            '${info.encrypted ? ' · 已解密' : ''}'
-            '${_remembered ? ' · 密码已托管' : ''}',
-            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(
+        children: <Widget>[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: scheme.outlineVariant, width: 0.8),
+            ),
+            child: Row(
+              children: <Widget>[
+                SquircleIconBadge(
+                  icon: Icons.folder_zip_rounded,
+                  color: vault.archiveTint,
+                  size: 30,
+                  iconSize: 16,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${info.format.toUpperCase()} · ${info.totalEntries} 项 · ${formatBytes(info.uncompressedSize)}'
+                    '${info.encrypted ? ' · 已解密' : ''}'
+                    '${_remembered ? ' · 密码已托管' : ''}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final bool wide = constraints.maxWidth >= 720;
-              if (wide) {
-                return Row(
-                  children: <Widget>[
-                    SizedBox(width: 300, child: _entryList(files)),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: _entryPreview(wide: true)),
-                  ],
-                );
-              }
-              return Column(
-                children: <Widget>[
-                  SizedBox(height: constraints.maxHeight * 0.4, child: _entryList(files)),
-                  const Divider(height: 1),
-                  Expanded(child: _entryPreview(wide: false)),
-                ],
-              );
-            },
+          const SizedBox(height: 12),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: scheme.outlineVariant, width: 0.8),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final bool wide = constraints.maxWidth >= 720;
+                  if (wide) {
+                    return Row(
+                      children: <Widget>[
+                        SizedBox(width: 300, child: _entryList(files)),
+                        VerticalDivider(width: 0.8, thickness: 0.8, color: scheme.outlineVariant),
+                        Expanded(child: _entryPreview(wide: true)),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: <Widget>[
+                      SizedBox(height: constraints.maxHeight * 0.42, child: _entryList(files)),
+                      Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
+                      Expanded(child: _entryPreview(wide: false)),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _passwordForm() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
+        constraints: const BoxConstraints(maxWidth: 380),
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.lock_outline, size: 40, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 12),
-              Text(
-                _error ?? '该压缩包已加密，请输入密码',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _passwordController,
-                obscureText: true,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '密码'),
-                onSubmitted: (String value) => _load(password: value),
-              ),
-              const SizedBox(height: 4),
-              _rememberToggle(),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: () => _load(password: _passwordController.text),
-                child: const Text('打开'),
-              ),
-            ],
+          child: Container(
+            padding: const EdgeInsets.all(26),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: scheme.outlineVariant, width: 0.8),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: vault.subtleCardShadow,
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Center(
+                  child: SquircleIconBadge(
+                    icon: Icons.lock_rounded,
+                    color: vault.archiveTint,
+                    size: 56,
+                    iconSize: 28,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  _error ?? '该压缩包已加密，请输入密码',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 18),
+                TextField(
+                  controller: _passwordController,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: '密码',
+                    prefixIcon: Icon(Icons.key_rounded, size: 19),
+                  ),
+                  onSubmitted: (String value) => _load(password: value),
+                ),
+                const SizedBox(height: 8),
+                _rememberToggle(),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => _load(password: _passwordController.text),
+                  child: const Text('打开'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -221,8 +288,7 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
 
   /// 记住密码的开关。没有本次会话的登录密码时无法托管，直接禁用并说明原因。
   Widget _rememberToggle() {
-    final bool usable =
-        ref.read(prefsProvider).sessionPassword?.isNotEmpty ?? false;
+    final bool usable = ref.read(prefsProvider).sessionPassword?.isNotEmpty ?? false;
 
     return CheckboxListTile(
       value: _remember && usable,
@@ -239,23 +305,65 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
   }
 
   Widget _entryList(List<ArchiveEntryInfo> files) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+
     if (files.isEmpty) {
       return const Center(child: Text('压缩包内没有文件'));
     }
 
     return ListView.builder(
+      padding: const EdgeInsets.all(8),
       itemCount: files.length,
       itemBuilder: (BuildContext context, int index) {
         final ArchiveEntryInfo entry = files[index];
         final bool selected = _selected?.name == entry.name;
+        final String kind = _kindOfEntry(entry.name);
 
-        return ListTile(
-          dense: true,
-          selected: selected,
-          leading: Icon(iconForKind(_kindOfEntry(entry.name)), size: 18),
-          title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-          trailing: Text(formatBytes(entry.size), style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          onTap: () => setState(() => _selected = entry),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Material(
+            color: selected ? scheme.primaryContainer : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _selected = entry),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      iconForKind(kind),
+                      size: 18,
+                      color: selected ? scheme.primary : vault.colorForKind(kind),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        entry.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                          color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      formatBytes(entry.size),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         );
       },
     );
@@ -263,9 +371,13 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
 
   Widget _entryPreview({required bool wide}) {
     final ArchiveEntryInfo? entry = _selected;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     if (entry == null) {
       return Center(
-        child: Text('选择左侧文件预览', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        child: Text(
+          '选择左侧文件预览',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13.5),
+        ),
       );
     }
 
@@ -303,10 +415,10 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
             return Center(child: Text(error is ApiException ? error.message : '$error'));
           }
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: SelectableText(
               snapshot.data ?? '',
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.5),
+              style: TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.55, color: scheme.onSurface),
             ),
           );
         },
@@ -319,18 +431,27 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(iconForKind(kind), size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            SquircleIconBadge(
+              icon: iconForKind(kind),
+              color: context.vaultColors.colorForKind(kind),
+              size: 56,
+              iconSize: 28,
+            ),
             const SizedBox(height: 12),
-            Text(entry.name, textAlign: TextAlign.center),
+            Text(entry.name, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w500)),
             const SizedBox(height: 6),
             Text(
               '${kindLabel(kind)} · ${formatBytes(entry.size)}',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 12,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
             ),
             const SizedBox(height: 12),
             Text(
               '压缩包内该类型的文件暂不支持预览',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
             ),
           ],
         ),

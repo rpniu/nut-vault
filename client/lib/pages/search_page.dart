@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/search_providers.dart';
+import '../widgets/glass_surface.dart';
+import 'preview_page.dart';
 
-/// 搜索页：防抖实时搜索、语法提示与按类型分组（决策 41、68）。
+/// 搜索页：Spotlight 风格搜索栏、防抖实时搜索、语法提示与按类型分组（决策 41、68）。
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
@@ -77,8 +80,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   void _openFile(Resource file) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('预览将在后续接入：${file.name}'), duration: const Duration(seconds: 2)),
+    final ResourceListState? data = ref.read(searchResultsProvider).value;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PreviewPage(
+          initial: file,
+          siblings: data?.items ?? <Resource>[file],
+        ),
+      ),
     );
   }
 
@@ -86,34 +95,62 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     final AsyncValue<ResourceListState> async = ref.watch(searchResultsProvider);
     final String query = ref.watch(searchQueryProvider).trim();
+    final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: TextField(
-          controller: _controller,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: '搜索：名称 / #标签 / :类型 / "内容"',
-            border: InputBorder.none,
-            suffixIcon: _controller.text.isEmpty
-                ? null
-                : IconButton(icon: const Icon(Icons.clear), tooltip: '清除', onPressed: _clear),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(64),
+        child: GlassSurface(
+          border: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.8)),
+          child: AppBar(
+            titleSpacing: 0,
+            title: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '搜索：名称 / #标签 / :类型 / "内容"',
+                  prefixIcon: Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: BorderSide(color: scheme.primary, width: 1.4),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  suffixIcon: _controller.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          tooltip: '清除',
+                          onPressed: _clear,
+                        ),
+                ),
+                onChanged: (String value) {
+                  setState(() {}); // 更新清除按钮的显示。
+                  _onChanged(value);
+                },
+              ),
+            ),
           ),
-          onChanged: (String value) {
-            setState(() {}); // 更新清除按钮的显示。
-            _onChanged(value);
-          },
         ),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           SizedBox(
-            height: 44,
+            height: 50,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               itemCount: _syntaxTips.length,
               separatorBuilder: (BuildContext context, int index) => const SizedBox(width: 8),
               itemBuilder: (BuildContext context, int index) {
@@ -125,7 +162,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               },
             ),
           ),
-          const Divider(height: 1),
           Expanded(
             child: query.isEmpty
                 ? _emptyHint()
@@ -141,18 +177,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Widget _emptyHint() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: <Widget>[
-        const SizedBox(height: 60),
-        Icon(Icons.search, size: 48, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        const SizedBox(height: 12),
+        const SizedBox(height: 64),
+        Center(
+          child: SquircleIconBadge(
+            icon: Icons.search_rounded,
+            color: scheme.primary,
+            size: 64,
+            iconSize: 30,
+          ),
+        ),
+        const SizedBox(height: 16),
         Text(
-          '输入关键词开始搜索\n'
+          '输入关键词开始搜索',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        ),
+        const SizedBox(height: 8),
+        Text(
           '可用语法：#标签 按标签、:图片 按类型、"内容" 搜正文\n'
           '多个条件之间是 AND 关系',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.8),
+          style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant, height: 1.7),
         ),
       ],
     );
@@ -181,12 +230,26 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Widget _results(ResourceListState data) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     if (data.items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(24),
         children: <Widget>[
-          const SizedBox(height: 60),
-          Text('没有匹配的资源', textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 64),
+          Center(
+            child: SquircleIconBadge(
+              icon: Icons.search_off_rounded,
+              color: scheme.onSurfaceVariant,
+              size: 60,
+              iconSize: 28,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '没有匹配的资源',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+          ),
         ],
       );
     }
@@ -196,18 +259,46 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     return ListView(
       controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text('共 ${data.total} 项', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Text(
+            '共 ${data.total} 项',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: scheme.onSurfaceVariant,
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+            ),
+          ),
         ),
         for (final String key in keys) ...<Widget>[
           _groupHeader(key, grouped[key]!.length),
-          ...grouped[key]!.map((Resource item) => _resultTile(item)),
+          Container(
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: scheme.outlineVariant, width: 0.8),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: <Widget>[
+                for (int i = 0; i < grouped[key]!.length; i++) ...<Widget>[
+                  _resultTile(grouped[key]![i]),
+                  if (i < grouped[key]!.length - 1)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 62),
+                      child: Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
+                    ),
+                ],
+              ],
+            ),
+          ),
         ],
         if (data.loadingMore)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
+            padding: EdgeInsets.symmetric(vertical: 14),
             child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
           ),
       ],
@@ -216,39 +307,74 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   Widget _groupHeader(String key, int count) {
     final String label = key == 'dir' ? '目录' : kindLabel(key);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
       child: Text(
         '$label（$count）',
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: scheme.onSurfaceVariant,
+          letterSpacing: 0.2,
+        ),
       ),
     );
   }
 
   Widget _resultTile(Resource item) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final Color tint = vault.colorForKind(item.kind, isDir: item.isDir);
 
-    return ListTile(
-      dense: true,
-      leading: Icon(
-        iconForKind(item.kind, isDir: item.isDir),
-        color: item.isDir ? scheme.primary : scheme.onSurfaceVariant,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => item.isDir ? _openDir(item) : _openFile(item),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: <Widget>[
+              SquircleIconBadge(
+                icon: iconForKind(item.kind, isDir: item.isDir),
+                color: tint,
+                size: 36,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      item.isDir ? '${item.name}/' : item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: scheme.onSurface),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      item.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                item.isDir ? '${item.itemCount ?? 0} 项' : formatBytes(item.size),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      title: Text(
-        item.isDir ? '${item.name}/' : item.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        item.path,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-      ),
-      trailing: item.isDir
-          ? Text('${item.itemCount ?? 0} 项', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
-          : Text(formatBytes(item.size), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-      onTap: () => item.isDir ? _openDir(item) : _openFile(item),
     );
   }
 }
