@@ -1,6 +1,6 @@
 # 发布流水线：推送 v* 标签时自动构建客户端并上传到 GitHub Release。
 #
-# 为什么拆成 test / android / ios / windows / release 五个作业：
+# 为什么拆成 test / android / ios / windows / server / release 六个作业：
 # - 三个构建作业并行，各自只装自己需要的工具链（Android 要 JDK，iOS 要 macOS，
 #   Windows 要 MSVC 工具链）；
 # - Release 只在全部产物都就绪后创建一次，避免多个作业并发写同一个 Release 冲突；
@@ -16,8 +16,7 @@
 #   未配置 Secrets 时回退 debug 签名不断链。
 # - IPA 为未签名包（--no-codesign），不能直接装到设备/上架，需要签名时补
 #   证书与描述文件的 Secrets 后改用 xcodebuild export。
-# - IPA 为未签名包（--no-codesign），不能直接装到设备/上架，需要签名时补
-#   证书与描述文件的 Secrets 后改用 xcodebuild export。
+# - 服务端二进制由 server 作业在 ubuntu-latest 上先构建管理页再纯 Go 交叉编译（CGO_ENABLED=0）。
 name: Release
 
 on:
@@ -30,6 +29,8 @@ permissions:
 env:
   # 与生成 Android 骨架的模板一致（Flutter 3.50.2）；Gradle 由仓库 wrapper 固定为 9.5.0。
   FLUTTER_VERSION: '3.50.2'
+  # 与 Dockerfile 阶段 1 保持一致。
+  NODE_VERSION: '22'
 
 jobs:
   test:
@@ -122,7 +123,7 @@ jobs:
       - name: 以标签命名产物
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/nutvault-${GITHUB_REF_NAME#v}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/nutvault-client-${GITHUB_REF_NAME#v}.apk"
         working-directory: client
 
       - uses: actions/upload-artifact@v4
@@ -162,12 +163,12 @@ jobs:
           if [ ${#ipas[@]} -eq 0 ]; then
             mkdir -p build/ios/Payload
             cp -R "build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app" build/ios/Payload/
-            (cd build/ios && zip -qry "nutvault-${VERSION}-unsigned.ipa" Payload)
-            ipas=(build/ios/ipa/nutvault-${VERSION}-unsigned.ipa)
+            (cd build/ios && zip -qry "nutvault-client-${VERSION}-unsigned.ipa" Payload)
+            ipas=(build/ios/ipa/nutvault-client-${VERSION}-unsigned.ipa)
           fi
 
           mkdir -p dist
-          cp "${ipas[0]}" "dist/nutvault-${VERSION}-unsigned.ipa"
+          cp "${ipas[0]}" "dist/nutvault-client-${VERSION}-unsigned.ipa"
         working-directory: client
 
       - uses: actions/upload-artifact@v4
@@ -203,7 +204,7 @@ jobs:
         run: |
           $v = $env:GITHUB_REF_NAME.TrimStart('v')
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-$v-windows.zip"
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-client-$v-windows.zip"
         working-directory: client
 
       - uses: actions/upload-artifact@v4
@@ -212,9 +213,74 @@ jobs:
           path: client/dist/*.zip
           if-no-files-found: error
 
+  server:
+    name: 构建服务端（含管理页）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      # 产物写入 server/internal/api/webui，供后续 go test 与 go build 嵌入。
+      - name: 构建管理页前端
+        run: |
+          npm ci
+          npm run build
+        working-directory: admin
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: 服务端单元测试
+        run: go test ./...
+        working-directory: server
+
+      # SQLite 驱动为 modernc.org/sqlite（纯 Go），可在 ubuntu-latest 上零 CGO 交叉编译。
+      # 产物统一按 nutvault-server-<ver>-* 与 nutvault-client-<ver>-* 区分。
+      - name: 交叉编译并打包服务端
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+
+          build_tar() {
+            local goos="$1"
+            local goarch="$2"
+            local stage="dist/pkg-${goos}-${goarch}"
+            mkdir -p "$stage"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
+              -trimpath -ldflags "-s -w" -o "$stage/nutvault" ./cmd/nutvault
+            cp .env.example "$stage/.env.example"
+            tar -czf "dist/nutvault-server-${VERSION}-${goos}-${goarch}.tar.gz" -C "$stage" .
+            rm -rf "$stage"
+          }
+
+          build_tar linux amd64
+          build_tar linux arm64
+
+          stage="dist/pkg-windows-amd64"
+          mkdir -p "$stage"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
+            -trimpath -ldflags "-s -w" -o "$stage/nutvault.exe" ./cmd/nutvault
+          cp .env.example "$stage/.env.example"
+          (cd "$stage" && zip -qr "../nutvault-server-${VERSION}-windows-amd64.zip" .)
+          rm -rf "$stage"
+        working-directory: server
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: server/dist/*
+          if-no-files-found: error
+
   release:
     name: 上传到 GitHub Release
-    needs: [android, ios, windows]
+    needs: [android, ios, windows, server]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
