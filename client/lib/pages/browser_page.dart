@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -285,8 +286,21 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       },
     );
 
+    final Map<ShortcutActivator, VoidCallback> shortcuts = <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true): _openSearch,
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+      const SingleActivator(LogicalKeyboardKey.f5): _refresh,
+      const SingleActivator(LogicalKeyboardKey.keyR, control: true): _refresh,
+      const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _refresh,
+      if (path != '/') ...<ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _goUp,
+        const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true): _goUp,
+      },
+    };
+
+    final Widget scaffold;
     if (wide) {
-      return Scaffold(
+      scaffold = Scaffold(
         body: Row(
           children: <Widget>[
             _desktopSidebar(),
@@ -296,49 +310,56 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           ],
         ),
       );
-    }
-
-    return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: GlassSurface(
-          border: Border(
-            bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
-          ),
-          child: AppBar(
-            leading: Builder(
-              builder: (BuildContext context) => IconButton(
-                icon: const Icon(Icons.menu_rounded),
-                tooltip: '目录',
-                onPressed: () => Scaffold.of(context).openDrawer(),
-              ),
+    } else {
+      final double mobileTopPadding = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+      scaffold = Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(kToolbarHeight),
+          child: GlassSurface(
+            border: Border(
+              bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
             ),
-            title: Text(pathLabel(path)),
-            actions: <Widget>[
-              if (path != '/')
-                IconButton(
-                  icon: const Icon(Icons.arrow_upward_rounded),
-                  tooltip: '上一级',
-                  onPressed: _goUp,
+            child: AppBar(
+              leading: Builder(
+                builder: (BuildContext context) => IconButton(
+                  icon: const Icon(Icons.menu_rounded),
+                  tooltip: '目录',
+                  onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
-              IconButton(
-                icon: const Icon(Icons.search_rounded),
-                tooltip: '搜索',
-                onPressed: _openSearch,
               ),
-              IconButton(
-                icon: const Icon(Icons.refresh_rounded),
-                tooltip: '刷新',
-                onPressed: _refresh,
-              ),
-              if (runningUploads > 0) _uploadQueueButton(runningUploads),
-              _moreMenu(compact: true),
-            ],
+              title: Text(pathLabel(path)),
+              actions: <Widget>[
+                if (path != '/')
+                  IconButton(
+                    icon: const Icon(Icons.arrow_upward_rounded),
+                    tooltip: '上一级',
+                    onPressed: _goUp,
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: '搜索',
+                  onPressed: _openSearch,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: '刷新',
+                  onPressed: _refresh,
+                ),
+                if (runningUploads > 0) _uploadQueueButton(runningUploads),
+                _moreMenu(compact: true),
+              ],
+            ),
           ),
         ),
-      ),
-      drawer: _drawer(),
-      body: _content(wide: false),
+        drawer: _drawer(),
+        body: _content(wide: false, topPadding: mobileTopPadding),
+      );
+    }
+
+    return CallbackShortcuts(
+      bindings: shortcuts,
+      child: Focus(autofocus: true, child: scaffold),
     );
   }
 
@@ -424,60 +445,67 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  /// 宽屏右侧主工作区：顶部悬浮毛玻璃工具栏 + 内容画布。
+  /// 宽屏右侧主工作区：内容穿透悬浮毛玻璃工具栏（Liquid Glass 分层）。
   Widget _desktopWorkspace(String path, int runningUploads) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool isList = ref.watch(viewModeProvider) == BrowserViewMode.list;
+    const double barHeight = 56;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Stack(
+      fit: StackFit.expand,
       children: <Widget>[
-        GlassSurface(
-          border: Border(
-            bottom: BorderSide(color: scheme.outlineVariant, width: 0.8),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: <Widget>[
-              Expanded(child: const BreadcrumbsBar()),
-              const SizedBox(width: 12),
-              if (runningUploads > 0) ...<Widget>[
-                _uploadQueueButton(runningUploads),
-                const SizedBox(width: 4),
-              ],
-              _toolbarIconButton(
-                icon: Icons.search_rounded,
-                tooltip: '搜索',
-                onPressed: _openSearch,
-              ),
-              _toolbarIconButton(
-                icon: Icons.refresh_rounded,
-                tooltip: '刷新',
-                onPressed: _refresh,
-              ),
-              _sortButton(),
-              _toolbarIconButton(
-                icon: isList ? Icons.grid_view : Icons.view_list,
-                tooltip: '切换视图',
-                onPressed: () => ref.read(viewModeProvider.notifier).toggle(),
-              ),
-              _moreMenu(compact: false),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                  textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        _content(wide: true, topPadding: barHeight + 10),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: barHeight,
+          child: GlassSurface(
+            border: Border(
+              bottom: BorderSide(color: scheme.outlineVariant, width: 0.8),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: <Widget>[
+                const Expanded(child: BreadcrumbsBar()),
+                const SizedBox(width: 12),
+                if (runningUploads > 0) ...<Widget>[
+                  _uploadQueueButton(runningUploads),
+                  const SizedBox(width: 4),
+                ],
+                _toolbarIconButton(
+                  icon: Icons.search_rounded,
+                  tooltip: '搜索',
+                  onPressed: _openSearch,
                 ),
-                onPressed: _pickAndUpload,
-                icon: const Icon(Icons.upload_file_rounded, size: 17),
-                label: const Text('上传'),
-              ),
-            ],
+                _toolbarIconButton(
+                  icon: Icons.refresh_rounded,
+                  tooltip: '刷新',
+                  onPressed: _refresh,
+                ),
+                _sortButton(),
+                _toolbarIconButton(
+                  icon: isList ? Icons.grid_view : Icons.view_list,
+                  tooltip: '切换视图',
+                  onPressed: () => ref.read(viewModeProvider.notifier).toggle(),
+                ),
+                _moreMenu(compact: false),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+                    textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: _pickAndUpload,
+                  icon: const Icon(Icons.upload_file_rounded, size: 17),
+                  label: const Text('上传'),
+                ),
+              ],
+            ),
           ),
         ),
-        Expanded(child: _content(wide: true)),
       ],
     );
   }
@@ -650,26 +678,27 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  Widget _content({required bool wide}) {
+  Widget _content({required bool wide, required double topPadding}) {
     final AsyncValue<ResourceListState> async = ref.watch(resourceListProvider);
 
     return RefreshIndicator(
+      edgeOffset: topPadding,
       onRefresh: _refresh,
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace _) => _errorView(error),
-        data: (ResourceListState data) => _listView(data),
+        error: (Object error, StackTrace _) => _errorView(error, topPadding: topPadding),
+        data: (ResourceListState data) => _listView(data, topPadding: topPadding),
       ),
     );
   }
 
-  Widget _errorView(Object error) {
+  Widget _errorView(Object error, {required double topPadding}) {
     final String message = error is ApiException ? error.message : '$error';
     final bool expired = error is AuthExpiredException;
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.fromLTRB(24, topPadding + 16, 24, 24),
       children: <Widget>[
         const SizedBox(height: 80),
         Center(
@@ -699,11 +728,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  Widget _listView(ResourceListState data) {
+  Widget _listView(ResourceListState data, {required double topPadding}) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     if (data.items.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.fromLTRB(24, topPadding + 16, 24, 24),
         children: <Widget>[
           const SizedBox(height: 90),
           Center(
@@ -750,6 +779,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                   controller: _scroll,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
+                  topPadding: topPadding,
                 )
               : ResourceGridView(
                   items: data.items,
@@ -758,6 +788,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                   imageHeaders: headers,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
+                  topPadding: topPadding,
                 ),
         ),
         if (data.loadingMore)

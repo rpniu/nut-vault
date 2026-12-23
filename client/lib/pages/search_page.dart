@@ -97,7 +97,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final String query = ref.watch(searchQueryProvider).trim();
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
+    final double topInset = MediaQuery.paddingOf(context).top + 64;
+
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(64),
         child: GlassSurface(
@@ -150,6 +153,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              SizedBox(height: topInset),
               SizedBox(
                 height: 50,
                 child: ListView.separated(

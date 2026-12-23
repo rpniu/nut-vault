@@ -15,12 +15,16 @@ class ResourceListView extends StatelessWidget {
     required this.controller,
     required this.onOpenDir,
     this.onOpenFile,
+    this.topPadding = 10,
   });
 
   final List<Resource> items;
   final ScrollController controller;
   final ValueChanged<Resource> onOpenDir;
   final ValueChanged<Resource>? onOpenFile;
+
+  /// 顶部留白，用于悬浮毛玻璃工具栏穿透滚动时避让初始第一项。
+  final double topPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +39,7 @@ class ResourceListView extends StatelessWidget {
             : 16;
         return ListView.builder(
           controller: controller,
-          padding: EdgeInsets.fromLTRB(horizontal, 10, horizontal, 20),
+          padding: EdgeInsets.fromLTRB(horizontal, topPadding, horizontal, 20),
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
         final Resource item = items[index];
@@ -198,6 +202,7 @@ class ResourceGridView extends StatelessWidget {
     required this.imageHeaders,
     required this.onOpenDir,
     this.onOpenFile,
+    this.topPadding = 10,
   });
 
   final List<Resource> items;
@@ -207,17 +212,23 @@ class ResourceGridView extends StatelessWidget {
   final ValueChanged<Resource> onOpenDir;
   final ValueChanged<Resource>? onOpenFile;
 
+  /// 顶部留白，用于悬浮毛玻璃工具栏穿透滚动时避让初始第一行卡片。
+  final double topPadding;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
+    // 根据系统字号缩放比例动态扩展网格卡片高度，避免大字号下底部标题溢出或挤压缩略图。
+    final double textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    final double cardExtent = 204 + (textScale - 1.0) * 44;
 
     return GridView.builder(
       controller: controller,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+      padding: EdgeInsets.fromLTRB(16, topPadding, 16, 20),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 196,
-        mainAxisExtent: 204,
+        mainAxisExtent: cardExtent,
         crossAxisSpacing: 14,
         mainAxisSpacing: 14,
       ),

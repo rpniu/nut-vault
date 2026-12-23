@@ -123,6 +123,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final bool isOk = (_message?.startsWith('连接成功') ?? false) || _message == '地址已保存';
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(kToolbarHeight),
         child: GlassSurface(
@@ -135,7 +136,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + kToolbarHeight + 12, 16, 32),
             children: <Widget>[
               _sectionHeader('服务端'),
               Card(
