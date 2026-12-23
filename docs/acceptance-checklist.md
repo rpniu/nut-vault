@@ -225,15 +225,12 @@ python scripts/smoke_e2e.py --base-url http://localhost:8080 --admin-password <�
 
 | 限制 | 说明 |
 | --- | --- |
-| solid 压缩包只读出首个文件 | 后续条目会报「密码错误」，`docs/rar-encryption-verification.md` 第 6 节有修复方向 |
-| 7z 未用真实样本验证 | 只覆盖格式识别与错误映射，zip/rar 有 libarchive 真实样本 |
-| PDF 的 `encrypted` 未检测 | 该字段只对压缩包回写 |
-| 一致性「忽略」不持久 | 只在当前进程内有效，重启后重新列出 |
+| 7z 未用真实样本验证 | 只覆盖格式识别与错误映射，zip/rar 有 libarchive 真实样本（已修复仅数据加密带密码打开与错误映射） |
 | Android 10 以下下载落应用目录 | 不申请存储权限，不写公共下载目录 |
 | Web 端放大图片后左右拖动 | 拖动图片而非翻页，属预期；缩小到适配后可翻页 |
 | PDF 预览依赖平台 pdfium | Windows 首次构建需联网下载预编译二进制 |
-| Web 端不提供流式播放 | `<video>` 无法携带 `Authorization` 头，而服务端只接受 Bearer 头，流式请求必然 401；视频入口页的「直接播放」在 Web 上置灰并说明原因，「下载后播放」（取字节后转 Blob URL）可用（决策 73） |
-| Web 端视频预览无法鉴权 | `<video>` 标签不能携带 `Authorization` 头，服务端只接受 Bearer 头；需改为 Cookie 鉴权、签名 URL 或先取字节再播放 |
+
+> 原先记录的 4 项已知限制已在 M6 解决并移出上表：solid 压缩包读取（T6-3）、PDF `encrypted` 检测（T6-2）、一致性「忽略」持久化（T6-4）、Web 端流式视频 `file-ticket` 签名 URL（T6-5）。
 
 **本次验收环境限制（不影响产品判定）**
 
