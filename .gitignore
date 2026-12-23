@@ -18,6 +18,8 @@ node_modules/
 *.exe
 *.test
 /server/nutvault
+/server/internal/api/webui/*
+!/server/internal/api/webui/.gitkeep
 
 # 本地配置文件（含密钥），示例见 .env.example
 .env
