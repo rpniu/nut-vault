@@ -224,3 +224,39 @@ func (s *Server) purgeTrashItem(ctx context.Context, cur *model.Resource) error 
 	s.removeThumbs(tree...)
 	return nil
 }
+
+// PurgeExpiredTrash 按 TrashAutoPurgeDays 清理超期的回收站顶层条目。
+// 配置为 0 或负数时视为关闭，直接返回 (0, nil)。
+func (s *Server) PurgeExpiredTrash(ctx context.Context) (int, error) {
+	days := s.cfg.TrashAutoPurgeDays
+	if days <= 0 {
+		return 0, nil
+	}
+
+	items, _, err := s.store.ListTrash(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	cutoff := s.now().AddDate(0, 0, -days)
+	systemID := identity{Username: "system", Role: "admin"}
+	purged := 0
+	for _, item := range items {
+		if item.DeletedAt.After(cutoff) {
+			continue
+		}
+		cur, err := s.store.GetDeleted(ctx, item.ID)
+		if err != nil {
+			log.Printf("读取过期回收站条目 %s 失败: %v", item.ID, err)
+			continue
+		}
+		if err := s.purgeTrashItem(ctx, cur); err != nil {
+			log.Printf("自动清理过期回收站条目 %s 失败: %v", item.ID, err)
+			s.auditError(ctx, systemID, store.ActionTrashPurge, cur.Path, "自动清理: "+err.Error())
+			continue
+		}
+		s.auditOK(ctx, systemID, store.ActionTrashPurge, cur.Path, "超过保留期限自动清理")
+		purged++
+	}
+	return purged, nil
+}

@@ -478,9 +478,11 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ## 6. 文件内容
 
-### `GET /api/resources/{id}/file[?download=1]`
+### `GET /api/resources/{id}/file[?download=1][&exp=<unix>&sig=<hex>]`
 
 预览与下载共用（决策 26、27）。由 `http.ServeContent` 输出，自动处理 Range 与条件请求。
+
+鉴权方式二选一：常规 `Authorization: Bearer <access token>` 请求头，或由 `POST /api/resources/{id}/file-ticket` 签发的短时效签名查询参数 `exp` 与 `sig`（供浏览器 `<video>` / `<audio>` 原生流式请求使用）。签名绑定 `id` 与过期时间戳，篡改或过期返回 `401`。
 
 **响应头**
 
@@ -500,8 +502,24 @@ logo #素材 :pdf    三者同时满足（AND）
 | `200` | 完整内容 |
 | `206` | Range 命中，带 `Content-Range` |
 | `304` | `If-None-Match` 命中 |
+| `401` | 未登录或签名无效/已过期 |
 | `404` | 资源不存在 |
 | `416` | Range 越界 |
+
+### `POST /api/resources/{id}/file-ticket`
+
+需登录。为指定文件生成短时效（15 分钟）签名 URL，供浏览器 `<video>` / `<audio>` 在无法携带 `Authorization` 请求头时进行流式分段播放。
+
+**响应 200**
+
+```json
+{
+  "url": "/api/resources/<id>/file?exp=1766480000&sig=<hex>",
+  "expires_at": "2026-12-23T10:15:00Z"
+}
+```
+
+**状态码**：`400`（目标是目录）、`401`（未登录）、`404`（资源不存在）。
 
 ### `GET /api/resources/{id}/thumb?w=256`
 

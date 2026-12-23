@@ -48,7 +48,7 @@ func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) 
 		now:          model.Now,
 		freeSpace:    diskFree,
 		diskUsage:    diskUsage,
-		loginLimiter: newLoginLimiter(model.Now),
+		loginLimiter: newPersistentLoginLimiter(st, model.Now),
 	}
 	s.routes()
 	return s
@@ -67,7 +67,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PATCH /api/auth/password", s.authenticated(http.HandlerFunc(s.handleChangePassword)))
 	s.mux.Handle("GET /api/resources", s.authenticated(http.HandlerFunc(s.handleListResources)))
 	s.mux.Handle("GET /api/resources/{id}", s.authenticated(http.HandlerFunc(s.handleGetResource)))
-	s.mux.Handle("GET /api/resources/{id}/file", s.authenticated(http.HandlerFunc(s.handleResourceFile)))
+	s.mux.Handle("GET /api/resources/{id}/file", s.fileAuth(http.HandlerFunc(s.handleResourceFile)))
+	s.mux.Handle("POST /api/resources/{id}/file-ticket", s.authenticated(http.HandlerFunc(s.handleCreateFileTicket)))
 	s.mux.Handle("GET /api/resources/{id}/thumb", s.authenticated(http.HandlerFunc(s.handleResourceThumb)))
 	s.mux.Handle("GET /api/resources/{id}/archive", s.authenticated(http.HandlerFunc(s.handleArchiveList)))
 	s.mux.Handle("GET /api/resources/{id}/archive/entry", s.authenticated(http.HandlerFunc(s.handleArchiveEntry)))

@@ -49,12 +49,11 @@ type consistencyResponse struct {
 	Total     int               `json:"total"`
 }
 
-// consistencyState 缓存最近一次扫描结果，并记录被忽略的磁盘路径。
+// consistencyState 缓存最近一次扫描结果；忽略路径持久化在 SQLite consistency_ignored 表中。
 type consistencyState struct {
 	mu        sync.Mutex
 	scannedAt string
 	diffs     []consistencyDiff
-	ignored   map[string]struct{}
 	nextID    int
 }
 
@@ -140,14 +139,15 @@ func (s *Server) handleConsistencyResolve(w http.ResponseWriter, r *http.Request
 	}
 	s.auditOK(r.Context(), id, store.ActionConsistencyResolve, target, diff.Type+" / "+req.Action)
 
-	// 处理成功后从清单移除；忽略的路径记录下来，本次运行内不再列出。
-	s.consistency.diffs = append(s.consistency.diffs[:index], s.consistency.diffs[index+1:]...)
+	// 忽略操作先落库再从缓存移除，确保服务重启后仍保持忽略状态。
 	if diff.Type == diffDiskOnly && req.Action == actionIgnore {
-		if s.consistency.ignored == nil {
-			s.consistency.ignored = map[string]struct{}{}
+		if err := s.store.IgnoreConsistencyPath(r.Context(), diff.Path, id.Username, s.now()); err != nil {
+			log.Printf("持久化一致性忽略路径失败: %v", err)
+			writeError(w, http.StatusInternalServerError, msgInternal)
+			return
 		}
-		s.consistency.ignored[diff.Path] = struct{}{}
 	}
+	s.consistency.diffs = append(s.consistency.diffs[:index], s.consistency.diffs[index+1:]...)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
@@ -175,6 +175,10 @@ func (s *Server) scanConsistency(ctx context.Context) ([]consistencyDiff, error)
 	if err != nil {
 		return nil, err
 	}
+	ignored, err := s.store.ListIgnoredConsistencyPaths(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	byPath := make(map[string]*model.Resource, len(active))
 	for _, res := range active {
@@ -189,7 +193,7 @@ func (s *Server) scanConsistency(ctx context.Context) ([]consistencyDiff, error)
 		if _, ok := byPath[path]; ok {
 			continue
 		}
-		if _, ignored := s.consistency.ignored[path]; ignored {
+		if _, skip := ignored[path]; skip {
 			continue
 		}
 		diskOnly = append(diskOnly, entry)
@@ -572,6 +576,7 @@ func (s *Server) registerDiskPath(ctx context.Context, relPath string) error {
 		res.Kind = model.KindOf(relPath)
 		res.MIME = model.MIMEOf(relPath)
 		res.Size = info.Size()
+		res.Encrypted = res.Kind == model.KindPDF && isPDFEncrypted(abs)
 		if res.Hash, err = model.HashFile(abs); err != nil {
 			return err
 		}

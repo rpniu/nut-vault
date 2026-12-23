@@ -748,12 +748,14 @@ func (s *Server) registerFile(ctx context.Context, relPath, hash string) (*model
 		return nil, err
 	}
 
-	info, err := os.Stat(s.absPath(relPath))
+	abs := s.absPath(relPath)
+	info, err := os.Stat(abs)
 	if err != nil {
 		log.Printf("读取落盘文件信息失败: %v", err)
 		return nil, internalError("读取落盘文件失败")
 	}
 
+	kind := model.KindOf(relPath)
 	now := s.now()
 	resource := &model.Resource{
 		ID:         id,
@@ -761,10 +763,11 @@ func (s *Server) registerFile(ctx context.Context, relPath, hash string) (*model
 		Name:       model.BaseName(relPath),
 		Path:       relPath,
 		ParentPath: model.ParentPath(relPath),
-		Kind:       model.KindOf(relPath),
+		Kind:       kind,
 		MIME:       model.MIMEOf(relPath),
 		Size:       info.Size(),
 		Hash:       hash,
+		Encrypted:  kind == model.KindPDF && isPDFEncrypted(abs),
 		Tags:       []string{},
 		CreatedAt:  now,
 		UpdatedAt:  now,

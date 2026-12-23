@@ -26,6 +26,8 @@ const (
 	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB（决策 43）
 	// DefaultTrashWarnMB 是回收站占用告警阈值（决策 45），默认 5 GB。
 	DefaultTrashWarnMB = 5120
+	// DefaultTrashAutoPurgeDays 是回收站自动清理保留天数，默认 0 表示关闭自动清理。
+	DefaultTrashAutoPurgeDays = 0
 	// DefaultFFmpegPath 从 PATH 查找 FFmpeg；可用 NUTVAULT_FFMPEG 指定绝对路径。
 	DefaultFFmpegPath = "ffmpeg"
 )
@@ -76,6 +78,8 @@ type Config struct {
 	MaxUploadBytes int64
 	// TrashWarnBytes 是回收站占用告警阈值，单位字节；超过后在管理页顶部告警。
 	TrashWarnBytes int64
+	// TrashAutoPurgeDays 是回收站自动清理保留天数，0 表示关闭自动清理。
+	TrashAutoPurgeDays int
 	// FFmpegPath 是视频抽帧使用的 FFmpeg 可执行文件，默认从 PATH 查找。
 	FFmpegPath string
 	// JWTSecret 是 access token 的签名密钥。
@@ -264,6 +268,19 @@ func load(lookup func(string) (string, bool)) (*Config, error) {
 		trashWarnMB = n
 	}
 	cfg.TrashWarnBytes = trashWarnMB << 20
+
+	trashAutoPurgeDays := DefaultTrashAutoPurgeDays
+	if v := get(lookup, "NUTVAULT_TRASH_AUTO_PURGE_DAYS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, fmt.Errorf("NUTVAULT_TRASH_AUTO_PURGE_DAYS 必须为整数: %q", v)
+		}
+		if n < 0 {
+			return nil, fmt.Errorf("NUTVAULT_TRASH_AUTO_PURGE_DAYS 不能为负数: %d", n)
+		}
+		trashAutoPurgeDays = n
+	}
+	cfg.TrashAutoPurgeDays = trashAutoPurgeDays
 
 	cfg.FFmpegPath = DefaultFFmpegPath
 	if v := get(lookup, "NUTVAULT_FFMPEG"); v != "" {

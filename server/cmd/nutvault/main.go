@@ -95,6 +95,16 @@ func run() error {
 			if cleaned > 0 {
 				log.Printf("已清理 %d 个过期上传会话", cleaned)
 			}
+			if cfg.TrashAutoPurgeDays > 0 {
+				purged, err := apiSrv.PurgeExpiredTrash(context.Background())
+				if err != nil {
+					log.Printf("自动清理过期回收站条目失败: %v", err)
+					return
+				}
+				if purged > 0 {
+					log.Printf("已自动清理 %d 个超过 %d 天的回收站条目", purged, cfg.TrashAutoPurgeDays)
+				}
+			}
 		}
 
 		cleanup()
