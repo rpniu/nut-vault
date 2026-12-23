@@ -143,35 +143,41 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          SizedBox(
-            height: 50,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              itemCount: _syntaxTips.length,
-              separatorBuilder: (BuildContext context, int index) => const SizedBox(width: 8),
-              itemBuilder: (BuildContext context, int index) {
-                final String tip = _syntaxTips[index];
-                return ActionChip(
-                  label: Text(tip),
-                  onPressed: () => _insertTip(tip),
-                );
-              },
-            ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SizedBox(
+                height: 50,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  itemCount: _syntaxTips.length,
+                  separatorBuilder: (BuildContext context, int index) => const SizedBox(width: 8),
+                  itemBuilder: (BuildContext context, int index) {
+                    final String tip = _syntaxTips[index];
+                    return ActionChip(
+                      label: Text(tip),
+                      onPressed: () => _insertTip(tip),
+                    );
+                  },
+                ),
+              ),
+              Expanded(
+                child: query.isEmpty
+                    ? _emptyHint()
+                    : async.when(
+                        loading: () => const Center(child: CircularProgressIndicator()),
+                        error: (Object error, StackTrace _) => _errorView(error),
+                        data: (ResourceListState data) => _results(data),
+                      ),
+              ),
+            ],
           ),
-          Expanded(
-            child: query.isEmpty
-                ? _emptyHint()
-                : async.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
-                    error: (Object error, StackTrace _) => _errorView(error),
-                    data: (ResourceListState data) => _results(data),
-                  ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -330,6 +336,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        hoverColor: scheme.onSurface.withValues(alpha: 0.035),
         onTap: () => item.isDir ? _openDir(item) : _openFile(item),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

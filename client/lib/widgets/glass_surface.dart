@@ -138,25 +138,32 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    // 暗色模式对胶囊文字略微提亮（避免红/蓝在深底偏暗不足 4.5:1），亮色模式维持校准后的语义深色。
+    final Color foreground = isDark
+        ? Color.lerp(color, Colors.white, 0.22)!
+        : color;
+    final Color background = color.withValues(alpha: isDark ? 0.14 : 0.12);
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: background,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon, size: 12, color: color),
+            Icon(icon, size: 12, color: foreground),
             const SizedBox(width: 4),
           ],
           Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: color,
+              color: foreground,
               height: 1.2,
               fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
             ),

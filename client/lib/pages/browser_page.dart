@@ -722,9 +722,17 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '点击右上角「上传」添加文件或媒体素材',
+            '当前目录还没有文件或子文件夹',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 20),
+          Center(
+            child: FilledButton.icon(
+              onPressed: _pickAndUpload,
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: const Text('上传文件'),
+            ),
           ),
         ],
       );

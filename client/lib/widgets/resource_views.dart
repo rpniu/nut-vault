@@ -27,9 +27,15 @@ class ResourceListView extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
 
-    return ListView.builder(
-      controller: controller,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // 超宽屏限制列表行最大阅读宽度，避免文件名与右侧大小/时间跨距过远造成视觉疲劳。
+        final double horizontal = constraints.maxWidth > 1040
+            ? (constraints.maxWidth - 1000) / 2
+            : 16;
+        return ListView.builder(
+          controller: controller,
+          padding: EdgeInsets.fromLTRB(horizontal, 10, horizontal, 20),
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
         final Resource item = items[index];
@@ -115,7 +121,7 @@ class ResourceListView extends StatelessWidget {
                                       child: Text(
                                         '#$tag',
                                         style: TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w500,
                                           color: scheme.primary,
                                         ),
@@ -172,6 +178,8 @@ class ResourceListView extends StatelessWidget {
                 ),
             ],
           ),
+        );
+          },
         );
       },
     );

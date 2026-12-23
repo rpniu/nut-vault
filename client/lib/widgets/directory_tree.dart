@@ -190,19 +190,32 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
         _SidebarRow(
           selected: selected,
           indent: 4.0 + widget.depth * 14,
-          chevron: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: const EdgeInsets.all(2),
-              child: AnimatedRotation(
-                turns: _expanded ? 0.25 : 0,
-                duration: const Duration(milliseconds: 160),
-                curve: Curves.easeOutCubic,
-                child: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 16,
-                  color: scheme.onSurfaceVariant,
+          chevron: Semantics(
+            button: true,
+            label: _expanded ? '折叠 ${widget.directory.name}' : '展开 ${widget.directory.name}',
+            child: Tooltip(
+              message: _expanded ? '折叠' : '展开',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: scheme.onSurface.withValues(alpha: 0.08),
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Center(
+                    child: AnimatedRotation(
+                      turns: _expanded ? 0.25 : 0,
+                      duration: (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 160),
+                      curve: Curves.easeOutCubic,
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -292,8 +305,8 @@ class BreadcrumbsBar extends ConsumerWidget {
               ),
             TextButton(
               style: TextButton.styleFrom(
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),

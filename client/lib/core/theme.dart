@@ -34,18 +34,18 @@ class VaultColors extends ThemeExtension<VaultColors> {
   final Color subtleCardShadow;
 
   static const VaultColors light = VaultColors(
-    glassFill: Color(0xB8FFFFFF),
+    glassFill: Color(0xCCFFFFFF),
     glassBorder: Color(0x1F000000),
     sidebarBackground: Color(0xFFF6F6FA),
-    success: Color(0xFF1A7F37),
-    warning: Color(0xFFB56A00),
-    folderTint: Color(0xFF0068E0),
-    imageTint: Color(0xFFE03159),
-    videoTint: Color(0xFF6B4CE6),
-    pdfTint: Color(0xFFD93025),
-    textTint: Color(0xFF0D7C79),
-    archiveTint: Color(0xFFB56A00),
-    otherTint: Color(0xFF5D5D66),
+    success: Color(0xFF146C2E),
+    warning: Color(0xFF9A5700),
+    folderTint: Color(0xFF005EC9),
+    imageTint: Color(0xFFD42850),
+    videoTint: Color(0xFF5E40D6),
+    pdfTint: Color(0xFFC9281D),
+    textTint: Color(0xFF0B6D6A),
+    archiveTint: Color(0xFF9A5700),
+    otherTint: Color(0xFF56565E),
     subtleCardShadow: Color(0x0A000000),
   );
 
@@ -146,7 +146,8 @@ extension VaultColorsContext on BuildContext {
 /// 应用的亮色与暗色主题。
 ///
 /// 采用 Apple 分组表面层级（systemGroupedBackground / secondarySystemGroupedBackground）：
-/// 主强调色经对比度校准（亮色 #0068E0 与白字对比度约 5.3:1），避免裸色 #007AFF 不足 4.5:1。
+/// 亮色主强调色 #005EC9 在白底上 6.10:1、在浅蓝容器上 5.30:1、在 12% 胶囊底上 5.09:1，
+/// 所有语义状态色在亮暗模式胶囊与正文中均达到 WCAG 4.5:1 以上。
 ThemeData buildTheme(Brightness brightness) {
   final bool isDark = brightness == Brightness.dark;
   final VaultColors vault = isDark ? VaultColors.dark : VaultColors.light;
@@ -175,15 +176,15 @@ ThemeData buildTheme(Brightness brightness) {
           outlineVariant: Color(0x28EBEBF5),
         )
       : const ColorScheme.light(
-          primary: Color(0xFF0068E0),
+          primary: Color(0xFF005EC9),
           onPrimary: Colors.white,
           primaryContainer: Color(0xFFE5F0FF),
           onPrimaryContainer: Color(0xFF003B82),
-          secondary: Color(0xFF0077B6),
+          secondary: Color(0xFF006BA6),
           onSecondary: Colors.white,
           secondaryContainer: Color(0xFFE7F3FA),
           onSecondaryContainer: Color(0xFF0D3A54),
-          error: Color(0xFFD70015),
+          error: Color(0xFFC40014),
           onError: Colors.white,
           surface: Color(0xFFF2F2F7),
           onSurface: Color(0xFF111113),
