@@ -1,6 +1,6 @@
 # NutVault 果壳仓
 
-自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 38 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署主体只有一个可执行文件加一个数据目录，视频缩略图另依赖 FFmpeg（Docker 镜像已内置）。客户端用 Flutter 编写，覆盖 Android、iOS、Web 与 Windows 桌面。
+自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 39 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署主体只有一个可执行文件加一个数据目录，视频缩略图另依赖 FFmpeg（Docker 镜像已内置）。客户端用 Flutter 编写，覆盖 Android、iOS、Web 与 Windows 桌面。
 
 **当前进度**：服务端、管理页与客户端均已完成（M0–M4），正在做发布前验收（M5，见 `TASKS.md`）。
 
@@ -31,7 +31,7 @@ nut-vault/
 │   │   └── views/          登录、布局与七个功能区
 │   └── vite.config.js      产物输出到 server/internal/api/webui
 ├── docs/
-│   ├── API.md              38 个接口的契约
+│   ├── API.md              39 个接口的契约
 │   └── rar-encryption-verification.md
 ├── client/                 Flutter 客户端（Android / iOS / Web / Windows）
 │   ├── lib/
@@ -127,7 +127,7 @@ cd server && go run ./cmd/nutvault
 cd admin && npm run dev     # http://localhost:5173
 ```
 
-前端改动后需要重新 `npm run build` 并重新编译服务端，否则二进制内仍是旧页面（产物已提交到仓库，直接 `go build` 也能用）。
+前端改动后需要重新 `npm run build` 并重新编译服务端，否则二进制内仍是旧页面（`server/internal/api/webui/` 除 `.gitkeep` 外已加入 `.gitignore`，打包或跑 `webui_test.go` 前需先构建）。
 
 ## 数据目录
 
@@ -179,7 +179,7 @@ data/                          NUTVAULT_DATA_DIR（数据根）
 
 ## 接口概览
 
-完整契约见 [docs/API.md](docs/API.md)，共 38 个接口：
+完整契约见 [docs/API.md](docs/API.md)，共 39 个接口：
 
 | 分类 | 数量 | 说明 |
 | --- | --- | --- |
@@ -202,22 +202,22 @@ data/                          NUTVAULT_DATA_DIR（数据根）
 ## 测试
 
 ```bash
-cd server && go test ./...     # 7 个包有测试，326 个测试函数
-cd client && flutter test      # 64 项
+cd server && go test ./...     # 7 个包有测试，336 个测试函数
+cd client && flutter test      # 77 项
 cd client && flutter analyze   # 必须零告警
 ```
 
 | 包 | 测试函数 | 覆盖内容 |
 | --- | --- | --- |
-| `api` | 160 | 38 个接口的正常路径、错误码、越权、静态服务；登录限流、密码规则、会话吊销、并发上传与回收站回归、安全响应头、一致性复核、三目录布局映射 |
+| `api` | 166 | 39 个接口的正常路径、错误码、越权、静态服务；登录限流、密码规则、会话吊销、并发上传与回收站回归、安全响应头、一致性复核、三目录布局映射 |
 | `store` | 56 | CRUD、分页、搜索、回收站、一致性、审计 |
 | `archive` | 27 | zip/7z/rar 格式识别与解密（含真实加密样本）、体量上限 |
 | `model` | 26 | 类型归类、路径校验、标签规范化、时间格式 |
 | `auth` | 25 | 登录、续期、禁用、最后管理员保护、密码规则与吊销 |
 | `config` | 22 | 默认值、覆盖、非法值、目录权限、子目录回退 |
-| `thumb` | 10 | 宽度收敛、缩放、缓存清理、尺寸上限与不支持标记 |
+| `thumb` | 14 | 宽度收敛、缩放、缓存清理、尺寸上限与不支持标记 |
 
-客户端 64 项覆盖 HTTP 与续期、登录态、目录浏览、搜索、五类预览的调度、上传队列（分片切法、并发、取消、重试上限、断点续传）、下载落位与密码托管。`flutter analyze` 无告警，Android、Web、Windows 三端均能构建。
+客户端 77 项覆盖 HTTP 与续期、登录态、目录浏览、搜索、五类预览的调度、上传队列（分片切法、并发、取消、重试上限、断点续传）、下载落位与密码托管。`flutter analyze` 无告警，Android、Web、Windows 三端均能构建。
 
 改动接口后跑 `python scripts/check_api_contract.py` 核对契约与实现（接口、字段、状态码）。
 
@@ -227,7 +227,7 @@ cd client && flutter analyze   # 必须零告警
 
 ## 已知限制
 
-- **客户端的运行时行为未做全端验证。** Windows 桌面、Web、Android 三端已点验两套布局、视频预览（流式与下载后播放两条路径）、下载落位与上传队列；主题持久化、密码托管的 GUI 输入、排序与分页、下拉刷新等仍只在测试与构建层面通过（M5 的 T5-3 验收项）。
+- **客户端仍有少量验收子项未逐一点验。** 46 项手工验收中 45 项通过、1 项部分通过（见 [docs/acceptance-checklist.md](docs/acceptance-checklist.md)）；仅余大文件上传进度/重试次数目视、超 2 MB 文本截断提示与视频倍速/全屏控件待补验。
 - **Web 端不提供流式视频播放。** `<video>` 无法携带 `Authorization` 头，而服务端只接受 Bearer 头，流式请求必然 401；视频入口页的「直接播放」在 Web 上置灰并说明原因，「下载后播放」（取字节后转 Blob URL）可用。桌面与移动端由播放后端下发鉴权头，不受此限制。
 - **Android 客户端允许明文 HTTP。** 主清单开启 `usesCleartextTraffic`（决策 75）：自建服务常见 http 局域网部署，而 ExoPlayer 等 Java HTTP 栈受明文策略限制、dart:io 不受限，不开这一项会出现「登录与下载正常、视频流式失败」。若只允许 HTTPS，应改为 network security config 按域白名单放行。
 - **Android 保存到系统下载目录需要 Android 10 及以上。** 该版本起用 MediaStore 写入公共目录且无需权限；更低版本退回应用专属目录，避免申请存储权限。
@@ -259,7 +259,7 @@ cd client && flutter analyze   # 必须零告警
 | 文件 | 内容 |
 | --- | --- |
 | [PLAN.md](PLAN.md) | 设计与 72 项决策，含技术选型与取舍理由 |
-| [docs/API.md](docs/API.md) | 38 个接口的契约：参数、响应体、状态码、错误文案 |
+| [docs/API.md](docs/API.md) | 39 个接口的契约：参数、响应体、状态码、错误文案 |
 | [TASKS.md](TASKS.md) | 分阶段任务卡与验收标准 |
 | [docs/acceptance-checklist.md](docs/acceptance-checklist.md) | 验收清单：自动检查命令与 46 项手工验收步骤 |
 | [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md) | 加密 rar 的验证记录与已知限制 |
@@ -267,6 +267,6 @@ cd client && flutter analyze   # 必须零告警
 ## 约束
 
 - 服务端测试使用内存库，不写入工作区。
-- 管理页构建产物提交在 `server/internal/api/webui/`，改动前端后需重新构建再提交。
+- 管理页构建产物输出到 `server/internal/api/webui/`，除 `.gitkeep` 外已加入 `.gitignore`，不再入库；打包或跑 `webui_test.go` 前需先执行 `npm run build`。
 - 客户端测试不依赖原生资产：网络图片统一失败由 errorBuilder 兜底，PDF 只断言组件渲染，视频用替身播放平台验证两种播放方式的入口、鉴权头、进度与取消，上传与下载通过替换平台实现验证。
 - npm 依赖走 `registry.npmmirror.com`；Flutter 依赖走 `pub.flutter-io.cn`；Go 模块代理不可达时可用 `go env -w GOPROXY=https://goproxy.cn,direct`。
