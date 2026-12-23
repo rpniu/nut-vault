@@ -279,6 +279,63 @@
 
 ---
 
+## M6 · 预览与一致性补齐（后续迭代）
+
+依据 `PLAN.md`、`README.md` 已知限制与后续演进需求拆解；涉及接口变更的卡片必须先改 `docs/API.md` 再改实现。
+
+- [x] **T6-1 音频预览**
+  - [x] 服务端类型归类确认常见音频扩展名（`mp3` / `wav` / `flac` / `aac` / `m4a` / `ogg`）及 Range 直出支持（`server/internal/model/kind.go` 已支持）
+  - [x] 客户端与管理端补齐音频预览器（管理端已支持；客户端新增 `AudioPreview`，补齐标签/图标）
+  - [x] 验收：`flutter analyze` 零告警，`audio_preview_test.dart` 4 项全绿
+  - 依赖决策：23
+
+- [x] **T6-2 PDF 加密状态检测**
+  - [x] 入库、上传完成与一致性校准时解析 PDF trailer / XRef 加密字典，回写 `encrypted` 字段（`server/internal/api/pdf.go`、`uploads.go`、`consistency.go`）
+  - [x] 验收：`go test ./internal/api -run TestIsPDFEncrypted -v` 全部通过（10 个用例，含加密/未加密、XRef 流、防误判）
+
+- [x] **T6-3 solid 压缩包处理**
+  - [x] 识别 `f.Solid` 标记，改走 `rardecode.OpenReader` + `Next()` 顺序解码并消费前序条目数据（`server/internal/archive/rar.go`）
+  - [x] 验收：`go test ./internal/archive -v` 27 项全部通过（含 RAR4/RAR5 加密用例；仓库内暂未附带 solid rar fixture）
+
+- [x] **T6-4 一致性「忽略」持久化**
+  - [x] SQLite 新增 `consistency_ignored` 表与存取方法（`store/consistency.go`），替换进程内存 map；管理页「查看/取消忽略」界面可按需后续补齐接口
+  - [x] 验收：`go test ./internal/store -run TestConsistencyIgnoredPaths -v` 与 `go test ./internal/api -run TestConsistency -v`（11 项）全部通过
+  - 契约：`GET /api/consistency/diff`、`POST /api/consistency/resolve`
+
+- [ ] **T6-5 Web 端流式视频播放**
+  - [ ] 设计并实现短时效签名 URL（或受控 Cookie 鉴权），使浏览器 `<video>` 可在无 Bearer 头下安全分段播放
+  - [ ] 验收：Web 端「直接播放」可正常拖动进度，签名过期后返回 401/403，不影响桌面与移动端现有链路
+
+---
+
+## M7 · 安全、运维与质量补强（后续迭代）
+
+- [ ] **T7-1 登录限流持久化与维度优化**
+  - [ ] 失败计数改为 SQLite 持久化，结合用户名 + IP 双维度限流并提供管理员手动解锁入口
+  - [ ] 验收：重启后锁定仍生效，不因单一用户名误锁所有来源
+
+- [ ] **T7-2 Token 实时吊销（可选）**
+  - [ ] 增加用户级 `token_version`（或短周期黑名单），使禁用/删号/降权/改密即时让已签发 access token 失效
+  - [ ] 验收：变更权限或密码后旧 access token 立即返回 401
+
+- [ ] **T7-3 7z 真实加密样本验证**
+  - [ ] 在 `server/internal/archive` 补齐真实加密 7z 测试样本与解密单测
+  - [ ] 验收：`go test ./internal/archive` 覆盖 7z 正常解密与错密报错
+
+- [ ] **T7-4 回收站可选自动清理策略**
+  - [ ] 新增默认关闭的配置项（如 `NUTVAULT_TRASH_AUTO_PURGE_DAYS`），开启后定期清理超期条目并记录操作日志
+  - [ ] 验收：默认行为不变，开启后仅清理超期条目且物理文件与缩略图同步清理
+
+- [ ] **T7-5 管理页前端自动化测试**
+  - [ ] 为 `admin/` 七个功能区补齐关键交互的组件测试或轻量 E2E 测试
+  - [ ] 验收：CI 可自动执行并通过
+
+- [ ] **T7-6 手工验收子项收尾**
+  - [ ] 补验 `docs/acceptance-checklist.md` 中剩余子项：大文件上传进度/面板重试次数目视、超 2 MB 文本截断提示、视频倍速/全屏控件
+  - [ ] 验收：更新清单记录与 `README.md` 已知限制
+
+---
+
 ## 依赖关系
 
 ```
