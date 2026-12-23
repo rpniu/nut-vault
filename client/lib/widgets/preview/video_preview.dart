@@ -1,16 +1,19 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/theme.dart';
 import '../../format/display.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/providers.dart';
+import '../glass_surface.dart';
 
 /// 视频预览：播放暂停、进度拖动、倍速、音量与全屏（决策 64）。
 ///
@@ -83,12 +86,13 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     });
 
     try {
-      final PreparedPlayback prepared = _platform.prepareStreaming(
-        Uri.parse(api.fileUrl(widget.resource.id)),
-        headers: token == null || token.isEmpty
-            ? null
-            : <String, String>{'Authorization': 'Bearer $token'},
-      );
+      final Uri uri = kIsWeb
+          ? Uri.parse(await api.fileTicketUrl(widget.resource.id))
+          : Uri.parse(api.fileUrl(widget.resource.id));
+      final Map<String, String>? headers = kIsWeb || token == null || token.isEmpty
+          ? null
+          : <String, String>{'Authorization': 'Bearer $token'};
+      final PreparedPlayback prepared = _platform.prepareStreaming(uri, headers: headers);
       await _attach(prepared);
     } catch (err) {
       if (!mounted) return;
@@ -220,74 +224,114 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     return _player(controller);
   }
 
-  /// 未开始播放时的入口页。
+  /// 未开始播放时的精致卡片入口页。
   Widget _launcher(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
     final bool streaming = _platform.streamingSupported;
 
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(iconForKind(widget.resource.kind), size: 56, color: colors.onSurfaceVariant),
-            const SizedBox(height: 12),
-            Text(
-              widget.resource.name,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.onSurface, fontSize: 16),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              formatBytes(widget.resource.size),
-              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
-            ),
-            const SizedBox(height: 24),
-            if (_error != null) ...<Widget>[
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: colors.onSurfaceVariant),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: scheme.outlineVariant, width: 0.8),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: vault.subtleCardShadow,
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
-              const SizedBox(height: 16),
             ],
-            if (_downloading) ...<Widget>[
-              LinearProgressIndicator(value: _downloadProgress == 0 ? null : _downloadProgress),
-              const SizedBox(height: 12),
-              TextButton(onPressed: _cancelDownload, child: const Text('取消')),
-            ] else ...<Widget>[
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: <Widget>[
-                  FilledButton.icon(
-                    onPressed: streaming && !_starting ? _startStreaming : null,
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('直接播放'),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SquircleIconBadge(
+                icon: iconForKind(widget.resource.kind),
+                color: vault.videoTint,
+                size: 68,
+                iconSize: 34,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                widget.resource.name,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurface, fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                formatBytes(widget.resource.size),
+                style: TextStyle(
+                  color: scheme.onSurfaceVariant,
+                  fontSize: 12.5,
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 22),
+              if (_error != null) ...<Widget>[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: scheme.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _starting ? null : _startDownloaded,
-                    icon: const Icon(Icons.download_outlined),
-                    label: const Text('下载后播放'),
+                  child: Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.error, fontSize: 13),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (_downloading) ...<Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 5,
+                    value: _downloadProgress == 0 ? null : _downloadProgress,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(onPressed: _cancelDownload, child: const Text('取消')),
+              ] else ...<Widget>[
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: <Widget>[
+                    FilledButton.icon(
+                      onPressed: streaming && !_starting ? _startStreaming : null,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('直接播放'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _starting ? null : _startDownloaded,
+                      icon: const Icon(Icons.download_outlined),
+                      label: const Text('下载后播放'),
+                    ),
+                  ],
+                ),
+                if (_starting) ...<Widget>[
+                  const SizedBox(height: 14),
+                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                ],
+                if (!streaming) ...<Widget>[
+                  const SizedBox(height: 14),
+                  Text(
+                    '浏览器无法为视频请求携带鉴权头，请使用下载后播放',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                   ),
                 ],
-              ),
-              if (_starting) ...<Widget>[
-                const SizedBox(height: 12),
-                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-              ],
-              if (!streaming) ...<Widget>[
-                const SizedBox(height: 12),
-                Text(
-                  '浏览器无法为视频请求携带鉴权头，请使用下载后播放',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
-                ),
               ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -299,28 +343,44 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     final Duration position = value.position;
     final double aspectRatio = value.aspectRatio > 0 ? value.aspectRatio : 16 / 9;
 
-    return Column(
-      children: <Widget>[
-        Expanded(
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: aspectRatio,
-              child: GestureDetector(
-                onTap: _togglePlay,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: <Widget>[
-                    VideoPlayer(controller),
-                    if (!value.isPlaying)
-                      const Icon(Icons.play_circle_outline, size: 64, color: Colors.white70),
-                  ],
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: aspectRatio,
+                child: GestureDetector(
+                  onTap: _togglePlay,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: <Widget>[
+                      VideoPlayer(controller),
+                      if (!value.isPlaying)
+                        GlassSurface(
+                          darkOverlay: true,
+                          borderRadius: BorderRadius.circular(999),
+                          padding: const EdgeInsets.all(14),
+                          child: const Icon(Icons.play_arrow_rounded, size: 42, color: Colors.white),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        _controls(value, duration, position),
-      ],
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 16,
+            child: SafeArea(
+              top: false,
+              child: _controls(value, duration, position),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -328,27 +388,42 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     final double max = duration.inMilliseconds.toDouble();
     final double current = position.inMilliseconds.toDouble().clamp(0, max <= 0 ? 0 : max);
 
-    return Container(
-      color: Colors.black54,
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+    return GlassSurface(
+      darkOverlay: true,
+      borderRadius: BorderRadius.circular(18),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Slider(
-            value: max <= 0 ? 0 : current,
-            max: max <= 0 ? 1 : max,
-            onChanged: max <= 0 ? null : _seekTo,
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: Colors.white,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: Colors.white,
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            ),
+            child: Slider(
+              value: max <= 0 ? 0 : current,
+              max: max <= 0 ? 1 : max,
+              onChanged: max <= 0 ? null : _seekTo,
+            ),
           ),
           Row(
             children: <Widget>[
               IconButton(
-                icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow, color: Colors.white),
+                icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
                 tooltip: value.isPlaying ? '暂停' : '播放',
+                visualDensity: VisualDensity.compact,
                 onPressed: _togglePlay,
               ),
               Text(
                 '${_formatDuration(position)} / ${_formatDuration(duration)}',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                ),
               ),
               const Spacer(),
               PopupMenuButton<double>(
@@ -360,8 +435,11 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                     PopupMenuItem<double>(value: speed, child: Text('${speed}x')),
                 ],
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text('${value.playbackSpeed}x', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    '${value.playbackSpeed}x',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
               PopupMenuButton<double>(
@@ -373,17 +451,18 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                     PopupMenuItem<double>(value: volume, child: Text('${(volume * 100).round()}%')),
                 ],
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   child: Icon(
-                    value.volume == 0 ? Icons.volume_off : Icons.volume_up,
+                    value.volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                     color: Colors.white70,
                     size: 20,
                   ),
                 ),
               ),
               IconButton(
-                icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
+                icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded, color: Colors.white),
                 tooltip: _fullscreen ? '退出全屏' : '全屏',
+                visualDensity: VisualDensity.compact,
                 onPressed: _toggleFullscreen,
               ),
             ],

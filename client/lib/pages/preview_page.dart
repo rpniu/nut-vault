@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
@@ -9,13 +10,15 @@ import '../services/browser_providers.dart';
 import '../services/download_service.dart';
 import '../services/local_directory.dart';
 import '../services/providers.dart';
+import '../widgets/glass_surface.dart';
 import '../widgets/preview/archive_preview.dart';
+import '../widgets/preview/audio_preview.dart';
 import '../widgets/preview/image_preview.dart';
 import '../widgets/preview/pdf_preview.dart';
 import '../widgets/preview/text_preview.dart';
 import '../widgets/preview/video_preview.dart';
 
-/// 预览页：在当前列表内左右切换，按类型分发到对应预览器（决策 62、63）。
+/// 预览页：在当前列表内左右切换，顶部采用悬浮 Liquid Glass 控制栏（决策 62、63）。
 class PreviewPage extends ConsumerStatefulWidget {
   const PreviewPage({super.key, required this.initial, this.siblings = const <Resource>[]});
 
@@ -95,9 +98,6 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   }
 
   /// 下载当前文件。
-  ///
-  /// 移动端先问位置：写系统下载目录，或用系统文件选择器指定任意目录。
-  /// 桌面直接弹保存框，Web 交给浏览器（决策 59）。
   Future<void> _downloadPressed() async {
     if (_downloading) return;
 
@@ -159,8 +159,6 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   }
 
   /// 保存到用户指定的本地目录：桌面按路径写入，Android 写入授权的目录树。
-  ///
-  /// 与 [DownloadService] 的系统落位并列，给用户一个固定目录的选择（同名文件自动改名）。
   Future<void> _downloadToDirectory() async {
     if (_downloading) return;
 
@@ -240,56 +238,109 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   @override
   Widget build(BuildContext context) {
     final bool isImage = _items.isNotEmpty && _items[_index].kind == 'image';
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool showBar = _chromeVisible && !_fullscreen;
 
     return Scaffold(
-      backgroundColor: isImage ? Colors.black : Theme.of(context).colorScheme.surface,
-      appBar: _chromeVisible && !_fullscreen
-          ? AppBar(
-              backgroundColor: isImage ? Colors.black54 : null,
-              foregroundColor: isImage ? Colors.white : null,
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(_items[_index].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
-                  Text(
-                    '${_index + 1} / ${_items.length}',
-                    style: TextStyle(fontSize: 11, color: isImage ? Colors.white70 : Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-              actions: <Widget>[
-                if (_downloading)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          value: _downloadProgress == 0 ? null : _downloadProgress,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            isImage ? Colors.white : Theme.of(context).colorScheme.primary,
+      backgroundColor: isImage ? Colors.black : scheme.surface,
+      extendBodyBehindAppBar: isImage,
+      appBar: showBar
+          ? PreferredSize(
+              preferredSize: const Size.fromHeight(kToolbarHeight + 8),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  child: GlassSurface(
+                    darkOverlay: isImage,
+                    borderRadius: BorderRadius.circular(16),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      height: 46,
+                      child: Row(
+                        children: <Widget>[
+                          IconButton(
+                            icon: Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              size: 18,
+                              color: isImage ? Colors.white : scheme.onSurface,
+                            ),
+                            tooltip: '返回',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => Navigator.of(context).maybePop(),
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                Text(
+                                  _items[_index].name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.1,
+                                    color: isImage ? Colors.white : scheme.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  '${_index + 1} / ${_items.length}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isImage ? Colors.white70 : scheme.onSurfaceVariant,
+                                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_downloading)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  value: _downloadProgress == 0 ? null : _downloadProgress,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    isImage ? Colors.white : scheme.primary,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else ...<Widget>[
+                            if (supportsDirectoryTransfer)
+                              IconButton(
+                                icon: Icon(
+                                  Icons.folder_open_outlined,
+                                  size: 20,
+                                  color: isImage ? Colors.white : scheme.onSurface,
+                                ),
+                                tooltip: '保存到指定目录',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: _downloadToDirectory,
+                              ),
+                            IconButton(
+                              icon: Icon(
+                                Icons.download_rounded,
+                                size: 20,
+                                color: isImage ? Colors.white : scheme.onSurface,
+                              ),
+                              tooltip: '下载',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _downloadPressed,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  )
-                else ...<Widget>[
-                  if (supportsDirectoryTransfer)
-                    IconButton(
-                      icon: const Icon(Icons.folder_open_outlined),
-                      tooltip: '保存到指定目录',
-                      onPressed: _downloadToDirectory,
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.download_outlined),
-                    tooltip: '下载',
-                    onPressed: _downloadPressed,
                   ),
-                ],
-              ],
+                ),
+              ),
             )
           : null,
       body: PageView.builder(
@@ -314,32 +365,59 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     if (resource.kind == 'video') {
       return VideoPreview(resource: resource, onFullscreenChanged: _onFullscreenChanged);
     }
+    if (resource.kind == 'audio') {
+      return AudioPreview(resource: resource);
+    }
     if (resource.kind == 'pdf') {
       return PdfPreview(resource: resource);
     }
     if (resource.kind == 'archive') {
       return ArchivePreview(resource: resource);
     }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(iconForKind(resource.kind), size: 56, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(height: 12),
-            Text(resource.name, textAlign: TextAlign.center),
-            const SizedBox(height: 6),
-            Text(
-              '${kindLabel(resource.kind)} · ${formatBytes(resource.size)}',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              '该类型的预览将在后续接入',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
-            ),
-          ],
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: scheme.outlineVariant, width: 0.8),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SquircleIconBadge(
+                icon: iconForKind(resource.kind),
+                color: vault.colorForKind(resource.kind),
+                size: 64,
+                iconSize: 32,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                resource.name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${kindLabel(resource.kind)} · ${formatBytes(resource.size)}',
+                style: TextStyle(
+                  color: scheme.onSurfaceVariant,
+                  fontSize: 12.5,
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '该类型的预览将在后续接入',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
+              ),
+            ],
+          ),
         ),
       ),
     );

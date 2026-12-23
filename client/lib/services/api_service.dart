@@ -101,6 +101,19 @@ class ApiService {
   /// 文件内容 URL。
   String fileUrl(String id) => '$baseUrl/api/resources/$id/file';
 
+  /// 申请短时效签名播放 URL（docs/API.md「POST /api/resources/{id}/file-ticket」）。
+  /// 供 Web 端 `<video>` / `<audio>` 在无法携带 Bearer 头时流式分段播放。
+  Future<String> fileTicketUrl(String id) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>('/api/resources/$id/file-ticket');
+      final Map<String, dynamic> map = response.data as Map<String, dynamic>;
+      final String relative = map['url'] as String? ?? '';
+      return '$baseUrl$relative';
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
+  }
+
   /// 列表查询（决策 39、40、51）。
   ///
   /// 传入 [query] 时按搜索处理，服务端会忽略 [path]；否则按目录浏览。

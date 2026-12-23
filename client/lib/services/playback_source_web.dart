@@ -8,14 +8,15 @@ import 'package:web/web.dart' as web;
 import 'download_service.dart';
 import 'playback_service.dart';
 
-/// Web 端不提供流式（决策 73）。
-///
-/// `<video>` 无法携带 `Authorization` 头，而服务端只接受 Bearer 头，
-/// 因此流式请求必然 401；只能先带鉴权头取到字节再播。
-bool get streamingSupported => false;
+/// Web 端通过服务端签发的短时效签名 URL（`file-ticket`）支持原生流式播放。
+bool get streamingSupported => true;
 
 PreparedPlayback prepareStreaming(Uri uri, {Map<String, String>? headers}) {
-  throw UnsupportedError('Web 端不支持流式播放');
+  final VideoPlayerController controller = VideoPlayerController.networkUrl(uri);
+  return PreparedPlayback(
+    controller: controller,
+    release: controller.dispose,
+  );
 }
 
 Future<PreparedPlayback> prepareDownloaded(

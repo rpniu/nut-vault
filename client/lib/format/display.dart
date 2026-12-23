@@ -31,6 +31,8 @@ String kindLabel(String? kind, {bool isDir = false}) {
       return '图片';
     case 'video':
       return '视频';
+    case 'audio':
+      return '音频';
     case 'text':
       return '文本';
     case 'pdf':
@@ -44,22 +46,24 @@ String kindLabel(String? kind, {bool isDir = false}) {
   }
 }
 
-/// 按类别给出图标。
+/// 按类别给出圆润实心图标，与 Apple Files / SF Symbols 视觉密度保持一致。
 IconData iconForKind(String? kind, {bool isDir = false}) {
-  if (isDir) return Icons.folder_outlined;
+  if (isDir) return Icons.folder_rounded;
   switch (kind) {
     case 'image':
-      return Icons.image_outlined;
+      return Icons.image_rounded;
     case 'video':
-      return Icons.movie_outlined;
+      return Icons.play_circle_rounded;
+    case 'audio':
+      return Icons.audiotrack_rounded;
     case 'text':
-      return Icons.description_outlined;
+      return Icons.description_rounded;
     case 'pdf':
-      return Icons.picture_as_pdf_outlined;
+      return Icons.picture_as_pdf_rounded;
     case 'archive':
-      return Icons.folder_zip_outlined;
+      return Icons.folder_zip_rounded;
     default:
-      return Icons.insert_drive_file_outlined;
+      return Icons.insert_drive_file_rounded;
   }
 }
 
