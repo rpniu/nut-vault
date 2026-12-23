@@ -129,50 +129,54 @@ async function remove(user) {
 
     <p v-if="error" class="notice error">{{ error }}</p>
 
-    <div class="card">
+    <div class="card card-flush">
       <div class="row toolbar">
-        <button :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新' }}</button>
+        <button class="sm" :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新' }}</button>
         <div class="spacer"></div>
-        <span class="muted">共 {{ users.length }} 个用户</span>
+        <span class="muted tabular summary-text">共 {{ users.length }} 个用户</span>
       </div>
 
       <p v-if="!users.length && !loading" class="empty">暂无用户</p>
 
-      <table v-else>
-        <thead>
-          <tr>
-            <th>用户名</th>
-            <th>角色</th>
-            <th>状态</th>
-            <th>创建时间</th>
-            <th>最近登录</th>
-            <th class="actions">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="user in users" :key="user.id">
-            <td>{{ user.username }}</td>
-            <td>
-              <span class="tag">{{ user.role === 'admin' ? '管理员' : '普通用户' }}</span>
-            </td>
-            <td>
-              <span :class="user.disabled ? 'error' : 'ok'">
-                {{ user.disabled ? '已禁用' : '正常' }}
-              </span>
-            </td>
-            <td class="muted">{{ formatTime(user.created_at) }}</td>
-            <td class="muted">{{ formatTime(user.last_login_at) }}</td>
-            <td class="actions">
-              <button @click="toggleDisabled(user)">{{ user.disabled ? '启用' : '禁用' }}</button>
-              <button @click="changeRole(user)">
-                {{ user.role === 'admin' ? '设为普通用户' : '设为管理员' }}
-              </button>
-              <button @click="resetPassword(user)">重置密码</button>
-              <button class="danger" @click="remove(user)">删除</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>用户名</th>
+              <th>角色</th>
+              <th>状态</th>
+              <th>创建时间</th>
+              <th>最近登录</th>
+              <th class="actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="user in users" :key="user.id">
+              <td class="name-cell">{{ user.username }}</td>
+              <td>
+                <span class="tag" :class="user.role === 'admin' ? '' : 'neutral'">
+                  {{ user.role === 'admin' ? '管理员' : '普通用户' }}
+                </span>
+              </td>
+              <td>
+                <span class="status-dot" :class="user.disabled ? 'error' : 'ok'">
+                  {{ user.disabled ? '已禁用' : '正常' }}
+                </span>
+              </td>
+              <td class="muted tabular nowrap">{{ formatTime(user.created_at) }}</td>
+              <td class="muted tabular nowrap">{{ formatTime(user.last_login_at) }}</td>
+              <td class="actions">
+                <button class="sm" @click="toggleDisabled(user)">{{ user.disabled ? '启用' : '禁用' }}</button>
+                <button class="sm" @click="changeRole(user)">
+                  {{ user.role === 'admin' ? '设为普通用户' : '设为管理员' }}
+                </button>
+                <button class="sm" @click="resetPassword(user)">重置密码</button>
+                <button class="sm danger" @click="remove(user)">删除</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
@@ -180,9 +184,10 @@ async function remove(user) {
 <style scoped>
 .create {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--space-3);
   align-items: end;
+  padding: 16px 20px;
   margin-bottom: var(--space-4);
 }
 
@@ -191,7 +196,21 @@ async function remove(user) {
 }
 
 .toolbar {
-  margin-bottom: var(--space-3);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.summary-text {
+  font-size: 12.5px;
+}
+
+.name-cell {
+  font-weight: 500;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .actions {
@@ -199,11 +218,7 @@ async function remove(user) {
   white-space: nowrap;
 }
 
-.actions button {
-  margin-left: var(--space-2);
-}
-
-.ok {
-  color: var(--color-success);
+.actions button + button {
+  margin-left: 6px;
 }
 </style>

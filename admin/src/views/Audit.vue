@@ -122,40 +122,42 @@ onMounted(() => load())
 
     <p v-if="error" class="notice error">{{ error }}</p>
 
-    <div class="card">
+    <div class="card card-flush">
       <p v-if="!items.length && !loading" class="empty">没有符合条件的日志</p>
 
-      <table v-else>
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>操作人</th>
-            <th>动作</th>
-            <th>目标</th>
-            <th>结果</th>
-            <th>详情</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in items" :key="item.id">
-            <td class="muted">{{ formatTime(item.at) }}</td>
-            <td>{{ item.username }}</td>
-            <td><span class="tag">{{ item.action }}</span></td>
-            <td class="mono">{{ item.target || '—' }}</td>
-            <td>
-              <span :class="item.result === 'ok' ? 'ok' : 'error'">
-                {{ item.result === 'ok' ? '成功' : '失败' }}
-              </span>
-            </td>
-            <td class="muted">{{ item.detail || '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>操作人</th>
+              <th>动作</th>
+              <th>目标</th>
+              <th>结果</th>
+              <th>详情</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.id">
+              <td class="muted tabular nowrap">{{ formatTime(item.at) }}</td>
+              <td class="user-cell">{{ item.username }}</td>
+              <td><span class="tag neutral">{{ item.action }}</span></td>
+              <td class="mono">{{ item.target || '—' }}</td>
+              <td>
+                <span class="status-dot" :class="item.result === 'ok' ? 'ok' : 'error'">
+                  {{ item.result === 'ok' ? '成功' : '失败' }}
+                </span>
+              </td>
+              <td class="muted">{{ item.detail || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      <div class="row pager">
-        <button :disabled="!cursorStack.length || loading" @click="prevPage">上一页</button>
-        <button :disabled="!hasMore || loading" @click="nextPage">下一页</button>
-        <span class="muted">每页 50 条</span>
+      <div v-if="items.length" class="row pager">
+        <button class="sm" :disabled="!cursorStack.length || loading" @click="prevPage">上一页</button>
+        <button class="sm" :disabled="!hasMore || loading" @click="nextPage">下一页</button>
+        <span class="muted tabular pager-info">每页 50 条</span>
       </div>
     </div>
   </div>
@@ -164,9 +166,10 @@ onMounted(() => load())
 <style scoped>
 .filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--space-3);
   align-items: end;
+  padding: 16px 20px;
   margin-bottom: var(--space-4);
 }
 
@@ -179,17 +182,21 @@ onMounted(() => load())
   margin-bottom: var(--space-4);
 }
 
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  word-break: break-all;
+.user-cell {
+  font-weight: 500;
 }
 
-.ok {
-  color: var(--color-success);
+.nowrap {
+  white-space: nowrap;
 }
 
 .pager {
-  margin-top: var(--space-4);
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.pager-info {
+  font-size: 12.5px;
 }
 </style>

@@ -6,16 +6,17 @@ import { toastState } from './toast'
 <template>
   <RouterView />
 
-  <div class="toasts">
+  <TransitionGroup name="toast" tag="div" class="toasts" aria-live="polite">
     <div
       v-for="item in toastState.items"
       :key="item.id"
       class="toast"
       :class="item.type"
     >
-      {{ item.message }}
+      <span class="toast-dot"></span>
+      <span class="toast-text">{{ item.message }}</span>
     </div>
-  </div>
+  </TransitionGroup>
 </template>
 
 <style scoped>
@@ -26,28 +27,53 @@ import { toastState } from './toast'
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  z-index: 50;
+  z-index: 60;
+  pointer-events: none;
 }
 
 .toast {
-  min-width: 200px;
-  max-width: 360px;
-  padding: 10px 14px;
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-primary);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 220px;
+  max-width: 380px;
+  padding: 11px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-lg);
+  color: var(--color-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  pointer-events: auto;
 }
 
-.toast.error {
-  border-left-color: var(--color-danger);
-  color: var(--color-danger);
+.toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  flex-shrink: 0;
 }
 
-.toast.success {
-  border-left-color: var(--color-success);
-  color: var(--color-success);
+.toast.error .toast-dot {
+  background: var(--color-danger);
+}
+
+.toast.success .toast-dot {
+  background: var(--color-success);
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
 }
 </style>

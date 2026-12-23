@@ -242,7 +242,7 @@ onMounted(() => load())
 
         <div class="spacer"></div>
 
-        <select v-model="state.sort" @change="changeSort">
+        <select v-model="state.sort" class="sort-select" @change="changeSort">
           <option value="name">按名称</option>
           <option value="modified">按修改时间</option>
           <option value="size">按大小</option>
@@ -254,81 +254,86 @@ onMounted(() => load())
       <div v-if="!searching" class="crumbs">
         <template v-for="(crumb, index) in crumbs" :key="crumb.path">
           <span v-if="index > 0" class="sep">/</span>
-          <a href="#" @click.prevent="goTo(crumb)">{{ crumb.label }}</a>
+          <a href="#" class="crumb-link" @click.prevent="goTo(crumb)">{{ crumb.label }}</a>
         </template>
       </div>
-      <div v-else class="crumbs muted">搜索结果（共 {{ total }} 项）</div>
+      <div v-else class="crumbs muted tabular">搜索结果（共 {{ total }} 项）</div>
 
       <div v-if="selectedIds.length" class="row batch">
-        <span class="muted">已选 {{ selectedIds.length }} 项</span>
-        <button @click="batchMove">批量移动</button>
-        <button @click="batchTag">批量打标签</button>
-        <button class="danger" @click="batchDelete">批量删除</button>
+        <span class="batch-count tabular">已选 {{ selectedIds.length }} 项</span>
+        <button class="sm" @click="batchMove">批量移动</button>
+        <button class="sm" @click="batchTag">批量打标签</button>
+        <button class="sm danger" @click="batchDelete">批量删除</button>
       </div>
     </div>
 
     <p v-if="error" class="notice error">{{ error }}</p>
 
-    <div class="card">
+    <div class="card card-flush">
       <p v-if="!items.length && !loading" class="empty">
         {{ searching ? '没有匹配的资源' : '该目录为空' }}
       </p>
 
-      <table v-else>
-        <thead>
-          <tr>
-            <th class="check">
-              <input type="checkbox" :checked="allSelected" @change="toggleSelectAll" />
-            </th>
-            <th>名称</th>
-            <th>类型</th>
-            <th>大小</th>
-            <th>标签</th>
-            <th>修改时间</th>
-            <th class="actions">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in items" :key="item.id">
-            <td class="check">
-              <input
-                type="checkbox"
-                :checked="selectedIds.includes(item.id)"
-                @change="toggleSelect(item.id)"
-              />
-            </td>
-            <td>
-              <a v-if="item.type === 'dir'" href="#" @click.prevent="enterDir(item)">
-                {{ item.name }}/
-              </a>
-              <a v-else href="#" @click.prevent="openPreview(item)">{{ item.name }}</a>
-              <span v-if="item.type === 'dir'" class="muted">（{{ item.item_count }} 项）</span>
-            </td>
-            <td>
-              <span class="tag">{{ item.type === 'dir' ? '目录' : kindLabel(item.kind) }}</span>
-              <span v-if="item.encrypted" class="tag">加密</span>
-            </td>
-            <td>{{ item.type === 'dir' ? '—' : formatBytes(item.size) }}</td>
-            <td>
-              <span v-for="tag in item.tags || []" :key="tag" class="tag">{{ tag }}</span>
-              <span v-if="!(item.tags || []).length" class="muted">—</span>
-            </td>
-            <td class="muted">{{ formatTime(item.updated_at) }}</td>
-            <td class="actions">
-              <button v-if="item.type !== 'dir'" @click="openPreview(item)">预览</button>
-              <button @click="rename(item)">重命名</button>
-              <button @click="move(item)">移动</button>
-              <button v-if="item.type !== 'dir'" @click="editTags(item)">标签</button>
-              <button class="danger" @click="remove(item)">删除</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="check">
+                <input type="checkbox" :checked="allSelected" aria-label="全选" @change="toggleSelectAll" />
+              </th>
+              <th>名称</th>
+              <th>类型</th>
+              <th>大小</th>
+              <th>标签</th>
+              <th>修改时间</th>
+              <th class="actions">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.id">
+              <td class="check">
+                <input
+                  type="checkbox"
+                  :checked="selectedIds.includes(item.id)"
+                  :aria-label="`选择 ${item.name}`"
+                  @change="toggleSelect(item.id)"
+                />
+              </td>
+              <td>
+                <a v-if="item.type === 'dir'" href="#" class="name-link" @click.prevent="enterDir(item)">
+                  {{ item.name }}/
+                </a>
+                <a v-else href="#" class="name-link" @click.prevent="openPreview(item)">{{ item.name }}</a>
+                <span v-if="item.type === 'dir'" class="muted tabular item-count">{{ item.item_count }} 项</span>
+              </td>
+              <td>
+                <span class="tag" :class="item.type === 'dir' ? '' : 'neutral'">
+                  {{ item.type === 'dir' ? '目录' : kindLabel(item.kind) }}
+                </span>
+                <span v-if="item.encrypted" class="tag warning">加密</span>
+              </td>
+              <td class="tabular muted">{{ item.type === 'dir' ? '—' : formatBytes(item.size) }}</td>
+              <td>
+                <span v-for="tag in item.tags || []" :key="tag" class="tag">{{ tag }}</span>
+                <span v-if="!(item.tags || []).length" class="muted">—</span>
+              </td>
+              <td class="muted tabular nowrap">{{ formatTime(item.updated_at) }}</td>
+              <td class="actions">
+                <button v-if="item.type !== 'dir'" class="sm" @click="openPreview(item)">预览</button>
+                <button class="sm" @click="rename(item)">重命名</button>
+                <button class="sm" @click="move(item)">移动</button>
+                <button v-if="item.type !== 'dir'" class="sm" @click="editTags(item)">标签</button>
+                <button class="sm danger" @click="remove(item)">删除</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      <div class="row pager">
-        <button :disabled="!cursorStack.length || loading" @click="prevPage">上一页</button>
-        <button :disabled="!hasMore || loading" @click="nextPage">下一页</button>
-        <span class="muted">共 {{ total }} 项，每页 50 条</span>
+      <div v-if="items.length" class="row pager">
+        <button class="sm" :disabled="!cursorStack.length || loading" @click="prevPage">上一页</button>
+        <button class="sm" :disabled="!hasMore || loading" @click="nextPage">下一页</button>
+        <span class="muted tabular pager-info">共 {{ total }} 项，每页 50 条</span>
       </div>
     </div>
 
@@ -344,32 +349,82 @@ onMounted(() => load())
 
 <style scoped>
 .toolbar {
+  padding: 16px 20px;
   margin-bottom: var(--space-4);
 }
 
 .search {
   flex: 1;
   min-width: 220px;
+  border-radius: 999px;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.sort-select {
+  width: auto;
+  min-width: 112px;
 }
 
 .crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
   margin-top: var(--space-3);
   font-size: 13px;
 }
 
+.crumb-link {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.crumb-link:hover {
+  background: var(--color-surface-hover);
+}
+
 .crumbs .sep {
-  margin: 0 var(--space-1);
   color: var(--color-text-muted);
+  opacity: 0.6;
 }
 
 .batch {
   margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px dashed var(--color-border);
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--color-primary-soft);
+}
+
+.batch-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary-text);
+  margin-right: 4px;
 }
 
 .check {
-  width: 1%;
+  width: 44px;
+  text-align: center;
+}
+
+.name-link {
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.name-link:hover {
+  color: var(--color-primary-text);
+}
+
+.item-count {
+  margin-left: 8px;
+  font-size: 12px;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .actions {
@@ -377,11 +432,17 @@ onMounted(() => load())
   white-space: nowrap;
 }
 
-.actions button {
-  margin-left: var(--space-2);
+.actions button + button {
+  margin-left: 6px;
 }
 
 .pager {
-  margin-top: var(--space-4);
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+}
+
+.pager-info {
+  font-size: 12.5px;
 }
 </style>

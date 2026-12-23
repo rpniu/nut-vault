@@ -241,7 +241,12 @@ onBeforeUnmount(() => {
 
     <div v-else-if="needsPassword" class="center password-panel">
       <form class="password-form" @submit.prevent="submitPassword">
-        <div class="lock">🔒</div>
+        <div class="lock-badge" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+        </div>
         <h3>压缩包已加密</h3>
         <p v-if="loadError" class="error">{{ loadError }}</p>
         <p v-else class="muted">请输入密码后查看目录与文件内容</p>
@@ -264,12 +269,14 @@ onBeforeUnmount(() => {
 
     <div v-else-if="archive" class="archive-layout">
       <aside class="entry-browser">
-        <div class="archive-meta muted">
-          {{ archive.format.toUpperCase() }} · {{ archive.total_entries }} 项 ·
-          {{ formatBytes(archive.uncompressed_size) }}
+        <div class="archive-meta">
+          <span class="tag neutral">{{ archive.format.toUpperCase() }}</span>
+          <span class="muted tabular">{{ archive.total_entries }} 项 · {{ formatBytes(archive.uncompressed_size) }}</span>
           <button v-if="archive.encrypted" class="link-button" @click="changePassword">更换密码</button>
         </div>
-        <input v-model="entryFilter" class="entry-filter" placeholder="搜索包内文件" />
+        <div class="filter-wrap">
+          <input v-model="entryFilter" class="entry-filter" placeholder="搜索包内文件" />
+        </div>
 
         <div class="entry-list">
           <p v-if="!visibleNodes.length" class="empty">没有匹配的文件</p>
@@ -282,21 +289,38 @@ onBeforeUnmount(() => {
             <button
               v-if="node.isDir"
               class="entry-button"
-              :style="{ paddingLeft: `${12 + node.depth * 16}px` }"
+              :style="{ paddingLeft: `${10 + node.depth * 14}px` }"
               @click="toggleDirectory(node.path)"
             >
-              <span class="chevron">{{ expandedPaths.has(node.path) ? '▾' : '▸' }}</span>
-              <span class="entry-name">{{ node.name }}</span>
+              <svg
+                class="chevron"
+                :class="{ open: expandedPaths.has(node.path) }"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+              <span class="entry-name dir">{{ node.name }}</span>
             </button>
             <button
               v-else
               class="entry-button file"
-              :style="{ paddingLeft: `${12 + node.depth * 16}px` }"
+              :style="{ paddingLeft: `${10 + node.depth * 14}px` }"
               @click="selectEntry(node.entry)"
             >
-              <span class="file-mark">·</span>
+              <svg class="file-mark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+              </svg>
               <span class="entry-name" :title="node.path">{{ node.filtered ? node.path : node.name }}</span>
-              <span class="entry-size muted">{{ formatBytes(node.entry.size) }}</span>
+              <span class="entry-size muted tabular">{{ formatBytes(node.entry.size) }}</span>
             </button>
           </div>
         </div>
@@ -308,13 +332,13 @@ onBeforeUnmount(() => {
           <header class="entry-header">
             <div class="entry-title">
               <strong :title="selected.name">{{ selected.name.split('/').pop() }}</strong>
-              <span class="muted">
+              <span class="muted tabular">
                 {{ kindLabel(entryState.kind) }} · {{ formatBytes(selected.size) }}
                 <template v-if="selected.modified_at"> · {{ formatTime(selected.modified_at) }}</template>
               </span>
             </div>
-            <button v-if="entryState.kind === 'text' && entryState.text" @click="copyEntryText">复制</button>
-            <button :disabled="entryState.downloading" @click="downloadEntry">
+            <button v-if="entryState.kind === 'text' && entryState.text" class="sm" @click="copyEntryText">复制</button>
+            <button class="sm" :disabled="entryState.downloading" @click="downloadEntry">
               {{ entryState.downloading ? '下载中…' : '下载条目' }}
             </button>
           </header>
@@ -373,7 +397,7 @@ onBeforeUnmount(() => {
 
 .archive-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 32%) 1fr;
+  grid-template-columns: minmax(250px, 32%) 1fr;
 }
 
 .entry-browser {
@@ -382,6 +406,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   flex-direction: column;
   border-right: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
 }
 
 .archive-meta {
@@ -389,47 +414,86 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-2);
   font-size: 12px;
 }
 
 .link-button {
+  min-height: auto;
   padding: 0;
   border: 0;
-  color: var(--color-primary);
+  background: transparent;
+  color: var(--color-primary-text);
   font-size: 12px;
 }
 
+.link-button:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
+
+.filter-wrap {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
 .entry-filter {
-  width: calc(100% - 24px);
-  margin: 0 var(--space-3) var(--space-3);
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 12.5px;
 }
 
 .entry-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  padding: var(--space-2);
   border-top: 1px solid var(--color-border);
 }
 
+.entry-row {
+  margin-bottom: 2px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
 .entry-row.selected {
-  background: #eef2ff;
+  background: var(--color-primary-soft);
+}
+
+.entry-row.selected .entry-button {
+  color: var(--color-primary-text);
+  font-weight: 500;
+}
+
+.entry-row.selected .file-mark {
+  color: var(--color-primary-text);
 }
 
 .entry-button {
   display: flex;
   width: 100%;
   min-width: 0;
-  padding: 7px 12px;
+  min-height: 32px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
+  font-size: 13px;
+  font-weight: 400;
   text-align: left;
+  justify-content: flex-start;
 }
 
-.entry-button:hover {
-  background: var(--color-bg);
+.entry-button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: transparent;
   color: var(--color-text);
+}
+
+.entry-row.selected .entry-button:hover:not(:disabled) {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
 }
 
 .entry-name {
@@ -440,16 +504,24 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.entry-name.dir {
+  font-weight: 500;
+}
+
 .chevron,
 .file-mark {
-  width: 18px;
   flex-shrink: 0;
   color: var(--color-text-muted);
+  transition: transform 0.15s var(--ease);
+}
+
+.chevron.open {
+  transform: rotate(90deg);
 }
 
 .entry-size {
   margin-left: var(--space-2);
-  font-size: 11px;
+  font-size: 11.5px;
   white-space: nowrap;
 }
 
@@ -458,14 +530,16 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+  background: var(--color-surface);
 }
 
 .entry-header {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
 }
 
 .entry-title {
@@ -480,6 +554,10 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.entry-title strong {
+  font-size: 13.5px;
 }
 
 .entry-title span {
@@ -499,12 +577,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: #111827;
+  background: #0a0a0c;
 }
 
 .image-wrap img {
   max-width: 100%;
   max-height: 100%;
+  border-radius: 4px;
   object-fit: contain;
 }
 
@@ -524,7 +603,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: var(--space-4);
   color: var(--color-text);
-  font: 13px/1.6 Consolas, 'Courier New', monospace;
+  font: 13px/1.65 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   tab-size: 4;
   white-space: pre;
   user-select: text;
@@ -550,10 +629,27 @@ onBeforeUnmount(() => {
   width: min(100%, 340px);
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
 }
 
-.lock {
-  font-size: 32px;
+.password-form p {
+  margin: 0;
+}
+
+.lock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  border-radius: 15px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .hint,

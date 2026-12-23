@@ -16,6 +16,12 @@ const typeLabels = {
   path_mismatch: '路径不一致',
 }
 
+const typeClasses = {
+  disk_only: 'warning',
+  db_only: 'danger',
+  path_mismatch: '',
+}
+
 const actionLabels = {
   register: '登记入库',
   ignore: '忽略',
@@ -72,7 +78,7 @@ function diffPath(diff) {
     <div class="row toolbar">
       <button :disabled="loading" @click="scan">{{ loading ? '扫描中…' : '重新扫描' }}</button>
       <div class="spacer"></div>
-      <span class="muted">
+      <span class="muted tabular summary-text">
         共 {{ diffs.length }} 处差异
         <template v-if="scannedAt">· 扫描于 {{ formatTime(scannedAt) }}</template>
       </span>
@@ -80,36 +86,43 @@ function diffPath(diff) {
 
     <p v-if="error" class="notice error">{{ error }}</p>
 
-    <div class="card">
-      <p v-if="!diffs.length && !loading" class="empty">没有发现差异</p>
+    <div class="card card-flush">
+      <p v-if="!diffs.length && !loading" class="empty">没有发现差异，数据库与磁盘保持一致</p>
 
-      <table v-else>
-        <thead>
-          <tr>
-            <th>类型</th>
-            <th>路径</th>
-            <th>大小</th>
-            <th class="actions">处理方式</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="diff in diffs" :key="diff.id">
-            <td><span class="tag">{{ typeLabels[diff.type] || diff.type }}</span></td>
-            <td class="mono">{{ diffPath(diff) }}</td>
-            <td>{{ diff.size ? formatBytes(diff.size) : '—' }}</td>
-            <td class="actions">
-              <button
-                v-for="action in diff.actions"
-                :key="action"
-                :class="{ danger: action === 'delete_file' || action === 'delete_record' }"
-                @click="resolve(diff, action)"
-              >
-                {{ actionLabels[action] || action }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>类型</th>
+              <th>路径</th>
+              <th>大小</th>
+              <th class="actions">处理方式</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="diff in diffs" :key="diff.id">
+              <td>
+                <span class="tag" :class="typeClasses[diff.type] || 'neutral'">
+                  {{ typeLabels[diff.type] || diff.type }}
+                </span>
+              </td>
+              <td class="mono">{{ diffPath(diff) }}</td>
+              <td class="tabular muted">{{ diff.size ? formatBytes(diff.size) : '—' }}</td>
+              <td class="actions">
+                <button
+                  v-for="action in diff.actions"
+                  :key="action"
+                  class="sm"
+                  :class="{ danger: action === 'delete_file' || action === 'delete_record' }"
+                  @click="resolve(diff, action)"
+                >
+                  {{ actionLabels[action] || action }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
@@ -119,18 +132,16 @@ function diffPath(diff) {
   margin-bottom: var(--space-4);
 }
 
+.summary-text {
+  font-size: 13px;
+}
+
 .actions {
   width: 1%;
   white-space: nowrap;
 }
 
-.actions button {
-  margin-left: var(--space-2);
-}
-
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 13px;
-  word-break: break-all;
+.actions button + button {
+  margin-left: 6px;
 }
 </style>

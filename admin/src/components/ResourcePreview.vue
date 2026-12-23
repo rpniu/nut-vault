@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { requestBlob } from '../api'
+import { request, requestBlob } from '../api'
 import { formatBytes, kindLabel } from '../format'
 import { notify } from '../toast'
 import { saveBlob } from '../preview'
@@ -66,6 +66,16 @@ async function loadContent() {
   loading.value = true
 
   try {
+    if (props.resource.kind === 'video' || props.resource.kind === 'audio') {
+      const ticket = await request(`/api/resources/${props.resource.id}/file-ticket`, {
+        method: 'POST',
+        signal: controller.signal,
+      })
+      if (version !== contentVersion) return
+      contentUrl.value = ticket.url
+      return
+    }
+
     const blob = await requestBlob(`/api/resources/${props.resource.id}/file`, {
       signal: controller.signal,
     })
@@ -169,29 +179,48 @@ onBeforeUnmount(() => {
         <header class="preview-header">
           <div class="file-heading">
             <h2 :title="resource.name">{{ resource.name }}</h2>
-            <span class="muted" :title="resource.path">{{ resource.path }}</span>
+            <span class="muted mono" :title="resource.path">{{ resource.path }}</span>
           </div>
 
           <div class="preview-actions">
-            <button :disabled="!hasPrevious" title="上一项（左方向键）" @click="previous">← 上一项</button>
-            <button :disabled="!hasNext" title="下一项（右方向键）" @click="next">下一项 →</button>
-            <button :disabled="downloading" @click="download">{{ downloading ? '下载中…' : '下载' }}</button>
-            <button ref="closeButton" class="close-button" aria-label="关闭预览" title="关闭（Esc）" @click="emit('close')">×</button>
+            <button class="sm" :disabled="!hasPrevious" title="上一项（左方向键）" @click="previous">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              上一项
+            </button>
+            <button class="sm" :disabled="!hasNext" title="下一项（右方向键）" @click="next">
+              下一项
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+            <button class="sm primary" :disabled="downloading" @click="download">
+              {{ downloading ? '下载中…' : '下载' }}
+            </button>
+            <button ref="closeButton" class="ghost close-button" aria-label="关闭预览" title="关闭（Esc）" @click="emit('close')">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         </header>
 
-        <div class="preview-meta muted">
-          <span>{{ kindLabel(resource.kind) }} · {{ formatBytes(resource.size) }}</span>
-          <span v-if="siblingIndex >= 0">本页 {{ siblingIndex + 1 }} / {{ siblings.length }}</span>
-          <span v-if="resource.encrypted && resource.kind === 'archive'">加密压缩包</span>
+        <div class="preview-meta">
+          <span class="tag neutral">{{ kindLabel(resource.kind) }}</span>
+          <span class="muted tabular">{{ formatBytes(resource.size) }}</span>
+          <span v-if="siblingIndex >= 0" class="muted tabular">本页 {{ siblingIndex + 1 }} / {{ siblings.length }}</span>
+          <span v-if="resource.encrypted && resource.kind === 'archive'" class="tag warning">加密压缩包</span>
           <div class="spacer"></div>
           <template v-if="resource.kind === 'image' && contentUrl">
-            <button :disabled="scale <= 0.25" @click="zoom(-0.25)">缩小</button>
-            <span class="zoom-value">{{ zoomPercent }}%</span>
-            <button :disabled="scale >= 5" @click="zoom(0.25)">放大</button>
-            <button @click="scale = 1">适应窗口</button>
+            <div class="zoom-group">
+              <button class="sm ghost" :disabled="scale <= 0.25" @click="zoom(-0.25)">−</button>
+              <span class="zoom-value tabular">{{ zoomPercent }}%</span>
+              <button class="sm ghost" :disabled="scale >= 5" @click="zoom(0.25)">+</button>
+            </div>
+            <button class="sm" @click="scale = 1">适应窗口</button>
           </template>
-          <button v-if="resource.kind === 'text' && text" @click="copyText">复制文本</button>
+          <button v-if="resource.kind === 'text' && text" class="sm" @click="copyText">复制文本</button>
         </div>
 
         <main class="preview-body" :class="{ dark: mediaKind }">
@@ -221,8 +250,14 @@ onBeforeUnmount(() => {
             @error="error = '浏览器无法播放此视频格式，可下载后查看'"
           ></video>
           <div v-else-if="resource.kind === 'audio' && contentUrl" class="preview-center audio-view">
-            <div>
-              <div class="audio-icon">♪</div>
+            <div class="audio-card">
+              <div class="audio-badge" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+              </div>
               <audio :src="contentUrl" controls @error="error = '浏览器无法播放此音频格式，可下载后查看'"></audio>
               <p class="muted">音频由浏览器直接播放</p>
             </div>
@@ -230,11 +265,16 @@ onBeforeUnmount(() => {
           <pre v-else-if="resource.kind === 'text'" class="text-view">{{ text }}</pre>
           <div v-else-if="resource.kind === 'pdf' && contentUrl" class="pdf-wrap">
             <iframe class="pdf-view" :src="contentUrl" type="application/pdf" :title="resource.name"></iframe>
-            <span class="pdf-fallback muted">无法显示时可下载后使用本地 PDF 阅读器打开</span>
+            <span class="pdf-fallback">无法显示时可下载后使用本地 PDF 阅读器打开</span>
           </div>
           <div v-else class="preview-center unsupported">
-            <div class="unsupported-icon">▧</div>
-            <p>该类型暂不支持在线预览</p>
+            <div class="unsupported-badge" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+              </svg>
+            </div>
+            <p class="unsupported-title">该类型暂不支持在线预览</p>
             <span class="muted">可下载后使用本地应用打开</span>
             <button class="primary" :disabled="downloading" @click="download">下载文件</button>
           </div>
@@ -253,7 +293,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: var(--space-5);
-  background: rgb(15 23 42 / 62%);
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .preview-dialog {
@@ -264,17 +306,22 @@ onBeforeUnmount(() => {
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
-  box-shadow: 0 24px 80px rgb(0 0 0 / 28%);
+  box-shadow: var(--shadow-lg);
 }
 
+/* 弹窗顶部采用 Liquid Glass 材质，与内容画布形成清晰层级 */
 .preview-header {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .file-heading {
@@ -290,11 +337,13 @@ onBeforeUnmount(() => {
 }
 
 .file-heading h2 {
-  font-size: 16px;
+  font-size: 15.5px;
+  font-weight: 600;
 }
 
 .file-heading span {
   display: block;
+  margin-top: 2px;
   font-size: 12px;
 }
 
@@ -305,29 +354,44 @@ onBeforeUnmount(() => {
 }
 
 .close-button {
-  padding: 4px 11px;
-  font-size: 22px;
-  line-height: 1.3;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px;
 }
 
 .preview-meta {
   display: flex;
-  min-height: 49px;
+  min-height: 46px;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-wrap: wrap;
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-border);
-  font-size: 12px;
+  background: var(--color-surface-subtle);
+  font-size: 12.5px;
 }
 
-.preview-meta button {
-  padding: 3px 9px;
-  font-size: 12px;
+.zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.zoom-group button {
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
 }
 
 .zoom-value {
-  min-width: 42px;
+  min-width: 44px;
+  font-size: 12px;
+  font-weight: 500;
   text-align: center;
 }
 
@@ -337,10 +401,11 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  background: var(--color-surface);
 }
 
 .preview-body.dark {
-  background: #111827;
+  background: #0a0a0c;
 }
 
 .preview-center {
@@ -354,7 +419,7 @@ onBeforeUnmount(() => {
 }
 
 .dark .preview-center {
-  color: #d1d5db;
+  color: rgba(245, 245, 247, 0.78);
 }
 
 .error-panel,
@@ -366,6 +431,25 @@ onBeforeUnmount(() => {
 .error-panel p,
 .unsupported p {
   margin: 0;
+}
+
+.unsupported-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.unsupported-badge,
+.audio-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  margin: 0 auto var(--space-2);
 }
 
 .image-stage {
@@ -381,8 +465,9 @@ onBeforeUnmount(() => {
 .image-stage img {
   max-width: 100%;
   max-height: 100%;
+  border-radius: 4px;
   object-fit: contain;
-  transition: transform 0.12s ease;
+  transition: transform 0.16s var(--ease);
 }
 
 .video-view {
@@ -392,19 +477,22 @@ onBeforeUnmount(() => {
   background: #000;
 }
 
-.audio-view > div {
-  width: min(100%, 560px);
+.audio-card {
+  width: min(100%, 480px);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-subtle);
 }
 
-.audio-view audio {
+.audio-card audio {
   width: 100%;
+  margin: var(--space-3) 0 var(--space-2);
 }
 
-.audio-icon,
-.unsupported-icon {
-  margin-bottom: var(--space-4);
-  font-size: 48px;
-  text-align: center;
+.audio-card p {
+  margin: 0;
+  font-size: 12.5px;
 }
 
 .text-view {
@@ -413,7 +501,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: var(--space-5);
   color: var(--color-text);
-  font: 13px/1.65 Consolas, 'Courier New', monospace;
+  font: 13px/1.65 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   tab-size: 4;
   white-space: pre;
   user-select: text;
@@ -434,11 +522,15 @@ onBeforeUnmount(() => {
 .pdf-fallback {
   position: absolute;
   right: var(--space-3);
-  bottom: var(--space-2);
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 85%);
-  font-size: 11px;
+  bottom: var(--space-3);
+  padding: 5px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-bg);
+  color: var(--color-text-muted);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  font-size: 11.5px;
   pointer-events: none;
 }
 
@@ -450,6 +542,7 @@ onBeforeUnmount(() => {
   .preview-dialog {
     width: 100%;
     height: 100%;
+    border: 0;
     border-radius: 0;
   }
 
