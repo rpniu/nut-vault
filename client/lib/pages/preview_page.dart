@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +8,7 @@ import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/download_service.dart';
 import '../services/local_directory.dart';
+import '../services/local_saved_providers.dart';
 import '../services/providers.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/preview/archive_preview.dart';
@@ -115,8 +115,6 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
 
   /// 移动端的保存位置选择。
   Future<DownloadTarget?> _askTarget() {
-    final bool android = defaultTargetPlatform == TargetPlatform.android;
-
     return showModalBottomSheet<DownloadTarget>(
       context: context,
       showDragHandle: true,
@@ -140,14 +138,14 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: Text(android ? '保存到下载目录' : '保存到「文件」'),
-              subtitle: Text(android ? '系统「下载」目录' : '应用文档目录，可在文件 App 中查看'),
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: const Text('保存到本地已保存'),
+              subtitle: const Text('默认存放在应用私有目录，不公开，可在设置中批量导出'),
               onTap: () => Navigator.of(context).pop(DownloadTarget.defaultLocation),
             ),
             ListTile(
               leading: const Icon(Icons.drive_file_move_outline),
-              title: const Text('选择其他位置'),
+              title: const Text('另存为到其他位置'),
               subtitle: const Text('用系统文件选择器指定目录'),
               onTap: () => Navigator.of(context).pop(DownloadTarget.chooseLocation),
             ),
@@ -216,8 +214,17 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
           setState(() => _downloadProgress = received / total);
         },
       );
+      if (result.savedPrivate) {
+        ref.invalidate(localSavedProvider);
+      }
       if (!mounted) return;
-      _notify(result.browserDownload ? '已交给浏览器下载' : '已保存到 ${result.path}');
+      _notify(
+        result.browserDownload
+            ? '已交给浏览器下载'
+            : result.savedPrivate
+                ? '已保存到「本地已保存」（应用私有目录）'
+                : '已保存到 ${result.path}',
+      );
     } on DownloadCanceledException {
       // 用户取消保存，不需要提示。
     } on ApiException catch (err) {

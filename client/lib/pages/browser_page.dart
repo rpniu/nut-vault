@@ -15,6 +15,8 @@ import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
 import '../services/folder_transfer.dart';
 import '../services/local_directory.dart';
+import '../services/local_saved_providers.dart';
+import '../services/local_saved_service.dart';
 import '../services/providers.dart';
 import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
@@ -22,6 +24,7 @@ import '../widgets/directory_tree.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/resource_views.dart';
 import '../widgets/upload_panel.dart';
+import 'local_saved_page.dart';
 import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
@@ -261,6 +264,12 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
+  void _openLocalSaved() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const LocalSavedPage()),
+    );
+  }
+
   void _notify(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -407,6 +416,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: _localSavedNavTile(closeDrawer: false),
+            ),
+            Divider(height: 0.8, thickness: 0.8, indent: 12, endIndent: 12, color: scheme.outlineVariant),
             const Expanded(child: DirectoryTree()),
             Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
             Padding(
@@ -660,6 +674,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
               ),
             ),
             Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+              child: _localSavedNavTile(closeDrawer: true),
+            ),
+            Divider(height: 0.8, thickness: 0.8, indent: 12, endIndent: 12, color: scheme.outlineVariant),
             Expanded(
               child: DirectoryTree(onSelected: () => Navigator.of(context).pop()),
             ),
@@ -678,8 +697,53 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
+  Widget _localSavedNavTile({required bool closeDrawer}) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final int savedCount = ref.watch(localSavedProvider).value?.length ?? 0;
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        leading: SquircleIconBadge(
+          icon: Icons.lock_outline_rounded,
+          color: vault.archiveTint,
+          size: 26,
+          iconSize: 15,
+        ),
+        title: const Text('本地已保存', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+        trailing: savedCount > 0
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$savedCount',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.primary,
+                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  ),
+                ),
+              )
+            : Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
+        onTap: () {
+          if (closeDrawer) Navigator.of(context).pop();
+          _openLocalSaved();
+        },
+      ),
+    );
+  }
+
   Widget _content({required bool wide, required double topPadding}) {
     final AsyncValue<ResourceListState> async = ref.watch(resourceListProvider);
+    final String path = ref.watch(currentPathProvider);
+    final List<SavedResource> savedItems = ref.watch(localSavedProvider).value ?? const <SavedResource>[];
+    final bool showSavedHeader = path == '/';
 
     return RefreshIndicator(
       edgeOffset: topPadding,
@@ -687,7 +751,64 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace _) => _errorView(error, topPadding: topPadding),
-        data: (ResourceListState data) => _listView(data, topPadding: topPadding),
+        data: (ResourceListState data) {
+          if (!showSavedHeader) {
+            return _listView(data, topPadding: topPadding);
+          }
+          return Column(
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, topPadding + 4, 16, 4),
+                child: _localSavedHomeHeader(savedItems),
+              ),
+              Expanded(child: _listView(data, topPadding: 4)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// 主页顶部「本地已保存」标题入口：直达应用私有目录资源管理与批量导出。
+  Widget _localSavedHomeHeader(List<SavedResource> items) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: _openLocalSaved,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+        ),
+        child: Row(
+          children: <Widget>[
+            SquircleIconBadge(
+              icon: Icons.lock_outline_rounded,
+              color: vault.archiveTint,
+              size: 26,
+              iconSize: 15,
+            ),
+            const SizedBox(width: 10),
+            const Text('本地已保存', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                items.isEmpty ? '应用私有目录 · 暂无文件' : '${items.length} 个资源 · 仅本地私有可见',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+          ],
+        ),
       ),
     );
   }
