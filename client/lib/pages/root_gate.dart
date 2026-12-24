@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auth_providers.dart';
+import '../services/update_providers.dart';
 import 'browser_page.dart';
 import 'change_password_page.dart';
 import 'login_page.dart';
@@ -18,8 +19,11 @@ class _RootGateState extends ConsumerState<RootGate> {
   @override
   void initState() {
     super.initState();
-    // 首帧之后再检查本地登录态，避免在 build 中产生副作用。
-    Future<void>.microtask(() => ref.read(authProvider.notifier).restore());
+    // 首帧之后再检查本地登录态与静默检查更新，避免在 build 中产生副作用。
+    Future<void>.microtask(() {
+      ref.read(authProvider.notifier).restore();
+      ref.read(updateControllerProvider.notifier).checkSilently();
+    });
   }
 
   @override

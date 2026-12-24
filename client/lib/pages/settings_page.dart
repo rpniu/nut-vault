@@ -1,6 +1,5 @@
-import 'package:dio/dio.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
 import '../core/theme.dart';
@@ -8,11 +7,15 @@ import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
+import '../services/local_saved_providers.dart';
+import '../services/local_saved_service.dart';
 import '../services/providers.dart';
+import '../services/update_providers.dart';
 import '../services/update_service.dart';
 import '../widgets/glass_surface.dart';
+import 'local_saved_page.dart';
 
-/// 设置页：Apple Inset Grouped 风格，包含服务端地址、外观主题与退出登录（决策 58、61）。
+/// 设置页：Apple Inset Grouped 风格，包含服务端地址、外观主题、本地已保存、版本更新与退出登录（决策 58、61）。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -22,18 +25,9 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final TextEditingController _serverController;
-  final UpdateService _updateService = UpdateService();
   String? _message;
   bool _testing = false;
   ServerHealth? _health;
-
-  bool _checkingUpdate = false;
-  bool _downloadingUpdate = false;
-  double _downloadProgress = 0;
-  CancelToken? _downloadCancel;
-  UpdateCheckResult? _updateResult;
-  String? _updateMessage;
-  String? _savedUpdatePath;
 
   @override
   void initState() {
@@ -44,7 +38,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
-    _downloadCancel?.cancel();
     _serverController.dispose();
     super.dispose();
   }
@@ -106,72 +99,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _checkUpdate() async {
-    if (_checkingUpdate || _downloadingUpdate) return;
-    setState(() {
-      _checkingUpdate = true;
-      _updateMessage = null;
-      _savedUpdatePath = null;
-    });
-    try {
-      final UpdateCheckResult result = await _updateService.checkForUpdate();
-      if (!mounted) return;
-      setState(() {
-        _updateResult = result;
-        if (!result.hasUpdate) {
-          _updateMessage = '当前已是最新版本';
-        } else if (result.asset == null) {
-          _updateMessage = '发现新版本 v${result.release.version}，但未找到当前平台的安装包';
-        }
-      });
-    } on UpdateException catch (err) {
-      if (!mounted) return;
-      setState(() => _updateMessage = err.message);
-    } finally {
-      if (mounted) setState(() => _checkingUpdate = false);
-    }
-  }
-
-  Future<void> _downloadUpdate() async {
-    final ReleaseAsset? asset = _updateResult?.asset;
-    if (asset == null || _downloadingUpdate) return;
-    final CancelToken cancelToken = CancelToken();
-    _downloadCancel = cancelToken;
-    setState(() {
-      _downloadingUpdate = true;
-      _downloadProgress = 0;
-      _updateMessage = null;
-      _savedUpdatePath = null;
-    });
-    try {
-      final String? saved = await _updateService.downloadAsset(
-        asset,
-        cancelToken: cancelToken,
-        onProgress: (int received, int total) {
-          if (!mounted || total <= 0) return;
-          setState(() => _downloadProgress = received / total);
-        },
-      );
-      if (!mounted) return;
-      if (saved == null) {
-        setState(() => _updateMessage = '已取消下载');
-      } else {
-        setState(() {
-          _savedUpdatePath = saved;
-          _updateMessage = '安装包已保存，请前往打开并完成更新';
-        });
-      }
-    } on UpdateException catch (err) {
-      if (!mounted) return;
-      setState(() => _updateMessage = err.message);
-    } finally {
-      _downloadCancel = null;
-      if (mounted) setState(() => _downloadingUpdate = false);
-    }
-  }
-
-  void _cancelUpdateDownload() {
-    _downloadCancel?.cancel();
+  void _openLocalSaved() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const LocalSavedPage()),
+    );
   }
 
   Future<void> _signOut() async {
@@ -202,7 +133,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
     final ThemeMode mode = ref.watch(themeModeProvider);
+    final UpdateState updateState = ref.watch(updateControllerProvider);
+    final UpdateController updateController = ref.read(updateControllerProvider.notifier);
+    final String? ignoredVersion = ref.watch(ignoredUpdateVersionProvider);
+    final AsyncValue<List<SavedResource>> savedAsync = ref.watch(localSavedProvider);
+    final List<SavedResource> savedItems = savedAsync.value ?? const <SavedResource>[];
+    final int savedBytes = savedItems.fold<int>(0, (int sum, SavedResource e) => sum + e.size);
+
     final bool isOk = (_message?.startsWith('连接成功') ?? false) || _message == '地址已保存';
+    final bool isDevBuild = kAppVersion == '0.0.0-dev' || kAppVersion.endsWith('-dev');
+    final UpdateCheckResult? updateResult = updateState.result;
+    final bool isCurrentIgnored = updateResult?.hasUpdate == true &&
+        ignoredVersion != null &&
+        normalizeVersion(ignoredVersion) == updateResult!.release.version;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -326,6 +269,34 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 20),
+              _sectionHeader('本地已保存'),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: SquircleIconBadge(
+                    icon: Icons.lock_outline_rounded,
+                    color: vault.archiveTint,
+                    size: 32,
+                    iconSize: 17,
+                  ),
+                  title: const Text('应用私有目录资源', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    savedAsync.isLoading
+                        ? '正在统计…'
+                        : savedItems.isEmpty
+                            ? '暂无已保存资源，支持批量另存为或导出'
+                            : '已保存 ${savedItems.length} 个资源 · ${formatBytes(savedBytes)}（不公开）',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _openLocalSaved,
+                ),
+              ),
+              const SizedBox(height: 20),
               _sectionHeader('版本与更新'),
               Card(
                 child: Padding(
@@ -360,21 +331,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               ],
                             ),
                           ),
-                          if (_updateResult != null && !_updateResult!.hasUpdate && !_checkingUpdate)
+                          if (isDevBuild && updateResult == null && !updateState.checking)
+                            StatusPill(
+                              label: '开发版',
+                              color: vault.archiveTint,
+                              icon: Icons.code_rounded,
+                            )
+                          else if (updateResult != null && !updateResult.hasUpdate && !updateState.checking)
                             StatusPill(
                               label: '已是最新',
                               color: vault.success,
                               icon: Icons.check_circle_rounded,
                             )
-                          else if (_updateResult?.hasUpdate == true && !_checkingUpdate)
+                          else if (updateResult != null && updateResult.hasUpdate && !updateState.checking)
                             StatusPill(
-                              label: 'v${_updateResult!.release.version}',
-                              color: scheme.primary,
-                              icon: Icons.new_releases_rounded,
+                              label: isCurrentIgnored
+                                  ? '已忽略 v${updateResult.release.version}'
+                                  : 'v${updateResult.release.version}',
+                              color: isCurrentIgnored ? scheme.onSurfaceVariant : scheme.primary,
+                              icon: isCurrentIgnored
+                                  ? Icons.notifications_off_outlined
+                                  : Icons.new_releases_rounded,
                             ),
                         ],
                       ),
-                      if (_updateResult?.hasUpdate == true) ...<Widget>[
+                      if (isDevBuild) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          '当前为本地开发构建（$kAppVersion），仍可正常测试更新检查与下载流程。',
+                          style: TextStyle(fontSize: 12, color: vault.archiveTint, height: 1.4),
+                        ),
+                      ],
+                      if (updateResult?.hasUpdate == true) ...<Widget>[
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -387,13 +375,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Text(
-                                '发现新版本 v${_updateResult!.release.version}',
+                                '发现新版本 v${updateResult!.release.version}',
                                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                               ),
-                              if (_updateResult!.asset != null) ...<Widget>[
+                              if (updateResult.asset != null) ...<Widget>[
                                 const SizedBox(height: 4),
                                 Text(
-                                  '${_updateResult!.asset!.name} · ${formatBytes(_updateResult!.asset!.size)}',
+                                  '${updateResult.asset!.name} · ${formatBytes(updateResult.asset!.size)}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: scheme.onSurfaceVariant,
@@ -401,13 +389,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   ),
                                 ),
                               ],
-                              if (_updateResult!.release.body.trim().isNotEmpty) ...<Widget>[
+                              if (updateResult.release.body.trim().isNotEmpty) ...<Widget>[
                                 const SizedBox(height: 8),
                                 ConstrainedBox(
                                   constraints: const BoxConstraints(maxHeight: 120),
                                   child: SingleChildScrollView(
                                     child: Text(
-                                      _updateResult!.release.body.trim(),
+                                      updateResult.release.body.trim(),
                                       style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.45),
                                     ),
                                   ),
@@ -417,20 +405,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                         ),
                       ],
-                      if (_downloadingUpdate) ...<Widget>[
+                      if (updateState.downloading) ...<Widget>[
                         const SizedBox(height: 12),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(999),
                           child: LinearProgressIndicator(
                             minHeight: 5,
-                            value: _downloadProgress == 0 ? null : _downloadProgress,
+                            value: updateState.progress == 0 ? null : updateState.progress,
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          _downloadProgress == 0
-                              ? '正在连接下载…'
-                              : '已下载 ${(_downloadProgress * 100).toStringAsFixed(0)}%',
+                          updateState.progress == 0
+                              ? '正在连接下载…（离开此页不影响下载）'
+                              : '已下载 ${(updateState.progress * 100).toStringAsFixed(0)}% · 离开此页仍会在后台继续',
                           style: TextStyle(
                             fontSize: 12,
                             color: scheme.onSurfaceVariant,
@@ -443,43 +431,66 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         spacing: 8,
                         runSpacing: 8,
                         children: <Widget>[
-                          if (_downloadingUpdate)
+                          if (updateState.downloading)
                             OutlinedButton.icon(
-                              onPressed: _cancelUpdateDownload,
+                              onPressed: updateController.cancelDownload,
                               icon: const Icon(Icons.close_rounded, size: 17),
                               label: const Text('取消下载'),
                             )
                           else ...<Widget>[
                             OutlinedButton.icon(
-                              onPressed: _checkingUpdate ? null : _checkUpdate,
-                              icon: _checkingUpdate
+                              onPressed: updateState.checking ? null : updateController.checkManually,
+                              icon: updateState.checking
                                   ? const SizedBox(
                                       width: 14,
                                       height: 14,
                                       child: CircularProgressIndicator(strokeWidth: 2),
                                     )
                                   : const Icon(Icons.refresh_rounded, size: 17),
-                              label: Text(_checkingUpdate ? '检查中…' : '检查更新'),
+                              label: Text(updateState.checking ? '检查中…' : '检查更新'),
                             ),
-                            if (_updateResult?.hasUpdate == true && _updateResult?.asset != null)
+                            if (updateResult?.hasUpdate == true && updateResult?.asset != null)
                               FilledButton.icon(
-                                onPressed: _downloadUpdate,
+                                onPressed: updateController.startDownload,
                                 icon: const Icon(Icons.download_rounded, size: 17),
                                 label: const Text('下载更新'),
+                              ),
+                            if (updateResult?.hasUpdate == true)
+                              TextButton.icon(
+                                onPressed: () => isCurrentIgnored
+                                    ? updateController.clearIgnoredVersion()
+                                    : updateController.ignoreVersion(updateResult!.release.version),
+                                icon: Icon(
+                                  isCurrentIgnored
+                                      ? Icons.notifications_active_outlined
+                                      : Icons.notifications_off_outlined,
+                                  size: 17,
+                                ),
+                                label: Text(isCurrentIgnored ? '取消忽略' : '忽略此版本'),
+                              ),
+                            if (updateState.savedPath != null)
+                              FilledButton.tonalIcon(
+                                onPressed: updateController.openSavedLocation,
+                                icon: const Icon(Icons.folder_open_rounded, size: 17),
+                                label: const Text('一键打开'),
                               ),
                           ],
                         ],
                       ),
-                      if (_updateMessage != null) ...<Widget>[
+                      if (updateState.message != null) ...<Widget>[
                         const SizedBox(height: 10),
                         Text(
-                          _savedUpdatePath != null ? '$_updateMessage\n$_savedUpdatePath' : _updateMessage!,
+                          updateState.savedPath != null
+                              ? '${updateState.message}\n${updateState.savedPath}'
+                              : updateState.message!,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
-                            color: (_savedUpdatePath != null || _updateResult?.hasUpdate == false)
-                                ? vault.success
-                                : scheme.onSurfaceVariant,
+                            color: updateState.error
+                                ? scheme.error
+                                : (updateState.savedPath != null || updateResult?.hasUpdate == false)
+                                    ? vault.success
+                                    : scheme.onSurfaceVariant,
                           ),
                         ),
                       ],

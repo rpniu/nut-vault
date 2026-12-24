@@ -67,4 +67,11 @@ class AndroidSaver {
     final Object? location = reply['location'];
     return location is String && location.isNotEmpty ? location : '所选位置';
   }
+
+  /// 唤起系统「下载」或文件管理器，方便用户直接找到并打开已保存的安装包。
+  Future<bool> openDownloads() async {
+    if (!available) return false;
+    final Map<Object?, Object?> reply = await _invoke('openDownloads', const <String, Object>{});
+    return reply['ok'] == true;
+  }
 }

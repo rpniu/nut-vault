@@ -148,8 +148,45 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "openDownloads" -> {
+                try {
+                    val opened = openDownloads()
+                    result.success(mapOf("ok" to opened))
+                } catch (e: Exception) {
+                    result.error("open_failed", e.message ?: "无法打开下载目录", null)
+                }
+            }
+
             else -> result.notImplemented()
         }
+    }
+
+    /** 唤起系统「下载」管理器或文件管理器。 */
+    private fun openDownloads(): Boolean {
+        val candidates = listOf(
+            Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    DocumentsContract.buildRootUri(
+                        "com.android.externalstorage.documents",
+                        "primary"
+                    ),
+                    DocumentsContract.Document.MIME_TYPE_DIR
+                )
+            }
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {
+                // 尝试下一个候选 Intent。
+            }
+        }
+        return false
     }
 
     private fun saveToDownloads(source: File, name: String, mime: String): String {

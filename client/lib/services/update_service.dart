@@ -1,12 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/constants.dart';
 import 'android_saver.dart';
+import 'download_io.dart' show uniqueFilePath;
 
 /// GitHub Release 中的单个可下载产物。
 class ReleaseAsset {
@@ -75,6 +77,7 @@ class UpdateCheckResult {
     required this.release,
     required this.hasUpdate,
     required this.asset,
+    this.checksumAsset,
   });
 
   final String currentVersion;
@@ -83,6 +86,9 @@ class UpdateCheckResult {
 
   /// 匹配当前平台的可下载产物（Android 为 `.apk`，Windows 为 `-windows.zip`）。
   final ReleaseAsset? asset;
+
+  /// 配套的 SHA-256 校验文件（如 `SHA256SUMS.txt` 或 `<asset>.sha256`）。
+  final ReleaseAsset? checksumAsset;
 }
 
 /// 更新服务异常，message 为可直接展示给用户的中文文案。
@@ -180,7 +186,91 @@ ReleaseAsset? selectAssetForPlatform(List<ReleaseAsset> assets, TargetPlatform p
   return null;
 }
 
-/// 基于 GitHub Releases 的软件内更新检测与下载服务。
+/// 从 Release 产物列表中查找对应的 SHA-256 校验文件。
+///
+/// 优先匹配同名 `<assetName>.sha256`，否则匹配统一的 `SHA256SUMS.txt`。
+ReleaseAsset? selectChecksumAsset(List<ReleaseAsset> assets, String targetAssetName) {
+  final String exact = '$targetAssetName.sha256'.toLowerCase();
+  for (final ReleaseAsset asset in assets) {
+    if (asset.name.toLowerCase() == exact) return asset;
+  }
+  for (final ReleaseAsset asset in assets) {
+    final String lower = asset.name.toLowerCase();
+    if (lower == 'sha256sums.txt' || lower == 'sha256sums') return asset;
+  }
+  return null;
+}
+
+/// 从 `sha256sum` 输出文本中解析指定文件名的期望摘要（小写 64 位十六进制）。
+String? parseSha256ForAsset(String content, String fileName) {
+  final String targetLower = fileName.trim().toLowerCase();
+  for (final String rawLine in const LineSplitter().convert(content)) {
+    final String line = rawLine.trim();
+    if (line.isEmpty) continue;
+    final List<String> tokens = line.split(RegExp(r'\s+'));
+    if (tokens.isEmpty) continue;
+    final String digest = tokens[0].toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) continue;
+    if (tokens.length == 1) return digest;
+    String entryName = tokens.sublist(1).join(' ');
+    if (entryName.startsWith('*')) entryName = entryName.substring(1);
+    if (entryName.startsWith('./')) entryName = entryName.substring(2);
+    final int lastSlash = entryName.lastIndexOf('/');
+    final String baseName = lastSlash >= 0 ? entryName.substring(lastSlash + 1) : entryName;
+    if (entryName.toLowerCase() == targetLower || baseName.toLowerCase() == targetLower) {
+      return digest;
+    }
+  }
+  return null;
+}
+
+/// 流式计算本地文件的 SHA-256 摘要，避免大安装包占用过多内存。
+Future<String> computeFileSha256(String filePath) async {
+  final Digest digest = await sha256.bind(File(filePath).openRead()).first;
+  return digest.toString().toLowerCase();
+}
+
+/// 唤起系统文件管理器并定位到已下载的安装包。
+Future<bool> openDownloadedLocation(String savedPath, {AndroidSaver? androidSaver}) async {
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    final AndroidSaver saver = androidSaver ?? const AndroidSaver();
+    return saver.openDownloads();
+  }
+
+  try {
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      final File file = File(savedPath);
+      if (file.existsSync()) {
+        await Process.start('explorer.exe', <String>['/select,', savedPath]);
+        return true;
+      }
+      final Directory parent = file.parent;
+      if (parent.existsSync()) {
+        await Process.start('explorer.exe', <String>[parent.path]);
+        return true;
+      }
+      return false;
+    }
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      final File file = File(savedPath);
+      if (file.existsSync()) {
+        await Process.start('open', <String>['-R', savedPath]);
+        return true;
+      }
+      await Process.start('open', <String>[file.parent.path]);
+      return true;
+    }
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      await Process.start('xdg-open', <String>[File(savedPath).parent.path]);
+      return true;
+    }
+  } on Object {
+    return false;
+  }
+  return false;
+}
+
+/// 基于 GitHub Releases 的软件内更新检测、校验与下载服务。
 class UpdateService {
   UpdateService({
     Dio? dio,
@@ -203,11 +293,13 @@ class UpdateService {
   final TargetPlatform? _platform;
   final AndroidSaver _androidSaver;
 
+  static const String _tempPrefix = 'nv-update-';
+
   TargetPlatform get _effectivePlatform => _platform ?? defaultTargetPlatform;
 
   String get latestReleaseApiUrl => 'https://api.github.com/repos/$repo/releases/latest';
 
-  /// 查询 GitHub Releases 最新正式发行版，并匹配当前平台安装包。
+  /// 查询 GitHub Releases 最新正式发行版，并匹配当前平台安装包与校验文件。
   Future<UpdateCheckResult> checkForUpdate({CancelToken? cancelToken}) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
@@ -230,11 +322,14 @@ class UpdateService {
       }
       final bool hasUpdate = compareVersions(release.version, currentVersion) > 0;
       final ReleaseAsset? asset = selectAssetForPlatform(release.assets, _effectivePlatform);
+      final ReleaseAsset? checksumAsset =
+          asset == null ? null : selectChecksumAsset(release.assets, asset.name);
       return UpdateCheckResult(
         currentVersion: currentVersion,
         release: release,
         hasUpdate: hasUpdate,
         asset: asset,
+        checksumAsset: checksumAsset,
       );
     } on DioException catch (err) {
       if (CancelToken.isCancel(err)) {
@@ -251,72 +346,160 @@ class UpdateService {
     }
   }
 
-  /// 下载更新安装包到本地。
-  ///
-  /// - Android：先下到临时目录，再通过 [AndroidSaver] 写入公共「下载」目录。
-  /// - Windows：先弹出系统保存对话框让用户指定路径；用户取消时返回 `null`。
-  /// - 测试或指定 [savePath] 时直接写入该路径。
-  Future<String?> downloadAsset(
-    ReleaseAsset asset, {
-    String? savePath,
-    ProgressCallback? onProgress,
+  /// 获取期望的 SHA-256 摘要；没有校验文件或无法解析时返回 null。
+  Future<String?> _fetchExpectedSha256(
+    ReleaseAsset checksumAsset,
+    String targetAssetName, {
     CancelToken? cancelToken,
   }) async {
     try {
+      final Response<String> response = await _dio.get<String>(
+        checksumAsset.downloadUrl,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'},
+        ),
+      );
+      final String? content = response.data;
+      if (content == null || content.isEmpty) return null;
+      return parseSha256ForAsset(content, targetAssetName);
+    } on DioException catch (err) {
+      if (CancelToken.isCancel(err)) rethrow;
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 校验已下载文件的完整性（优先 SHA-256，其次校验文件大小）。
+  Future<void> _verifyDownloadedFile(
+    String filePath,
+    ReleaseAsset asset, {
+    String? expectedSha256,
+    ReleaseAsset? checksumAsset,
+    CancelToken? cancelToken,
+  }) async {
+    final File file = File(filePath);
+    if (!await file.exists()) {
+      throw const UpdateException('下载文件丢失，请重新下载');
+    }
+    final int actualSize = await file.length();
+    if (actualSize <= 0) {
+      throw const UpdateException('下载文件为空，请重新下载');
+    }
+    if (asset.size > 0 && actualSize != asset.size) {
+      throw UpdateException('安装包大小不完整（$actualSize / ${asset.size} 字节），请重新下载');
+    }
+
+    String? expected = expectedSha256?.trim().toLowerCase();
+    if (expected == null && checksumAsset != null) {
+      expected = await _fetchExpectedSha256(
+        checksumAsset,
+        asset.name,
+        cancelToken: cancelToken,
+      );
+    }
+    if (expected != null && expected.isNotEmpty) {
+      final String actualHash = await computeFileSha256(filePath);
+      if (actualHash != expected) {
+        throw const UpdateException('安装包完整性校验失败（SHA-256 不匹配），已自动清理');
+      }
+    }
+  }
+
+  /// 下载更新安装包到本地 `Download` 目录并完成完整性校验。
+  ///
+  /// 写入临时 `.part` 文件后再校验并落位，取消、失败或校验不通过时会删除残留文件。
+  Future<String?> downloadAsset(
+    ReleaseAsset asset, {
+    String? savePath,
+    ReleaseAsset? checksumAsset,
+    String? expectedSha256,
+    ProgressCallback? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    String? partPath;
+    try {
       if (savePath != null) {
+        partPath = '$savePath.part';
         await _dio.download(
           asset.downloadUrl,
-          savePath,
+          partPath,
           onReceiveProgress: onProgress,
           cancelToken: cancelToken,
+          deleteOnError: true,
           options: Options(headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'}),
         );
+        await _verifyDownloadedFile(
+          partPath,
+          asset,
+          expectedSha256: expectedSha256,
+          checksumAsset: checksumAsset,
+          cancelToken: cancelToken,
+        );
+        final File target = File(savePath);
+        if (await target.exists()) await target.delete();
+        await File(partPath).rename(savePath);
+        partPath = null;
         return savePath;
       }
 
       if (_effectivePlatform == TargetPlatform.android) {
         final Directory tempDir = await getTemporaryDirectory();
-        final String tempPath = '${tempDir.path}${Platform.pathSeparator}${asset.name}';
-        try {
-          await _dio.download(
-            asset.downloadUrl,
-            tempPath,
-            onReceiveProgress: onProgress,
-            cancelToken: cancelToken,
-            options: Options(headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'}),
-          );
-          final String location = await _androidSaver.saveToDownloads(
-            sourcePath: tempPath,
-            fileName: asset.name,
-            mime: 'application/vnd.android.package-archive',
-          );
-          return location;
-        } finally {
-          final File tempFile = File(tempPath);
-          if (await tempFile.exists()) {
-            try {
-              await tempFile.delete();
-            } on Object {
-              // 清理临时文件失败不影响已保存的安装包提示。
-            }
-          }
-        }
+        partPath = '${tempDir.path}${Platform.pathSeparator}$_tempPrefix${DateTime.now().microsecondsSinceEpoch}-${asset.name}.part';
+        await _dio.download(
+          asset.downloadUrl,
+          partPath,
+          onReceiveProgress: onProgress,
+          cancelToken: cancelToken,
+          deleteOnError: true,
+          options: Options(headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'}),
+        );
+        await _verifyDownloadedFile(
+          partPath,
+          asset,
+          expectedSha256: expectedSha256,
+          checksumAsset: checksumAsset,
+          cancelToken: cancelToken,
+        );
+        final String location = await _androidSaver.saveToDownloads(
+          sourcePath: partPath,
+          fileName: asset.name,
+          mime: 'application/vnd.android.package-archive',
+        );
+        return location;
       }
 
-      final FileSaveLocation? location = await getSaveLocation(
-        suggestedName: asset.name,
-      );
-      final String? picked = location?.path;
-      if (picked == null || picked.isEmpty) return null;
+      // 桌面端默认直接下载到系统「下载」目录，避免弹出阻塞式保存对话框。
+      Directory? downloadsDir;
+      try {
+        downloadsDir = await getDownloadsDirectory();
+      } on Object {
+        downloadsDir = null;
+      }
+      downloadsDir ??= await getApplicationDocumentsDirectory();
+      final String targetPath = uniqueFilePath(downloadsDir.path, asset.name);
+      partPath = '$targetPath.part';
 
       await _dio.download(
         asset.downloadUrl,
-        picked,
+        partPath,
         onReceiveProgress: onProgress,
         cancelToken: cancelToken,
+        deleteOnError: true,
         options: Options(headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'}),
       );
-      return picked;
+      await _verifyDownloadedFile(
+        partPath,
+        asset,
+        expectedSha256: expectedSha256,
+        checksumAsset: checksumAsset,
+        cancelToken: cancelToken,
+      );
+      await File(partPath).rename(targetPath);
+      partPath = null;
+      return targetPath;
     } on DioException catch (err) {
       if (CancelToken.isCancel(err)) {
         return null;
@@ -325,6 +508,39 @@ class UpdateService {
     } on Object catch (err) {
       if (err is UpdateException) rethrow;
       throw UpdateException('保存更新包失败：$err');
+    } finally {
+      if (partPath != null) {
+        await _safeDelete(partPath);
+      }
+    }
+  }
+
+  /// 清理应用临时目录与下载目录中残留的 `nv-update-*.part` 文件。
+  Future<void> cleanupResidualFiles() async {
+    try {
+      final Directory tempDir = await getTemporaryDirectory();
+      if (await tempDir.exists()) {
+        await for (final FileSystemEntity entity in tempDir.list(followLinks: false)) {
+          if (entity is File) {
+            final String name = entity.uri.pathSegments.last;
+            if (name.startsWith(_tempPrefix) && name.endsWith('.part')) {
+              await _safeDelete(entity.path);
+            }
+          }
+        }
+      }
+    } on Object {
+      // 清理失败不影响正常启动与更新。
+    }
+  }
+
+  Future<void> _safeDelete(String path) async {
+    final File file = File(path);
+    if (!await file.exists()) return;
+    try {
+      await file.delete();
+    } on Object {
+      // 删除临时残留失败时不覆盖原始错误。
     }
   }
 }

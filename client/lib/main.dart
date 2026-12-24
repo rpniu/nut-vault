@@ -7,6 +7,7 @@ import 'core/theme.dart';
 import 'pages/root_gate.dart';
 import 'services/auth_providers.dart';
 import 'services/providers.dart';
+import 'widgets/update_floating_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +21,7 @@ Future<void> main() async {
   );
 }
 
-/// 应用根组件：主题与启动入口。
+/// 应用根组件：主题、启动入口与全局悬浮更新提示。
 class NutVaultApp extends ConsumerWidget {
   const NutVaultApp({super.key});
 
@@ -35,6 +36,14 @@ class NutVaultApp extends ConsumerWidget {
       darkTheme: buildTheme(Brightness.dark),
       themeMode: mode,
       home: const RootGate(),
+      builder: (BuildContext context, Widget? child) {
+        return Stack(
+          children: <Widget>[
+            ?child,
+            const UpdateFloatingBanner(),
+          ],
+        );
+      },
     );
   }
 }

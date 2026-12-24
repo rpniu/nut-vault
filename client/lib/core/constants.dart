@@ -27,6 +27,7 @@ class PrefsKeys {
   static const String refreshToken = 'refresh_token';
   static const String user = 'user';
   static const String themeMode = 'theme_mode';
+  static const String ignoredUpdateVersion = 'ignored_update_version';
 }
 
 /// 资源类型标识，与服务端 kind 字段一致。

@@ -102,4 +102,18 @@ class Prefs {
     };
     return _prefs.setString(PrefsKeys.themeMode, value);
   }
+
+  /// 用户已选择忽略/跳过的远端版本号（规范化后，例如 `1.2.0`）。
+  String? get ignoredUpdateVersion {
+    final String? value = _prefs.getString(PrefsKeys.ignoredUpdateVersion);
+    if (value == null || value.trim().isEmpty) return null;
+    return value.trim();
+  }
+
+  Future<void> setIgnoredUpdateVersion(String? version) {
+    if (version == null || version.trim().isEmpty) {
+      return _prefs.remove(PrefsKeys.ignoredUpdateVersion);
+    }
+    return _prefs.setString(PrefsKeys.ignoredUpdateVersion, version.trim());
+  }
 }
