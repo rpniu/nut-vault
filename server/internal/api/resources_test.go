@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"nutvault/internal/config"
@@ -105,7 +107,13 @@ func mustExist(t *testing.T, path string) {
 
 func mustNotExist(t *testing.T, path string) {
 	t.Helper()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
+	_, err := os.Stat(path)
+	if err == nil {
+		t.Errorf("路径 %s 不应存在", path)
+		return
+	}
+	// Linux 下父级是普通文件时 os.Stat 返回 ENOTDIR 而非 ENOENT，同样说明目标路径不存在。
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("路径 %s 不应存在, err = %v", path, err)
 	}
 }
