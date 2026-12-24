@@ -258,6 +258,15 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: 生成 SHA-256 校验文件
+        run: |
+          cd dist
+          # 仅收集实际发布包，统一写入标准 SHA256SUMS.txt 供客户端与用户校验完整性。
+          find . -maxdepth 2 -type f ! -name 'SHA256SUMS.txt' | sort | while read -r f; do
+            sha256sum "$f" | sed 's| \./| |'
+          done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: 创建 Release 并上传产物
         uses: softprops/action-gh-release@v2
         with:
