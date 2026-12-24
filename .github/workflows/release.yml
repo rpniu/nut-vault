@@ -1,10 +1,14 @@
 # 发布流水线：推送 v* 标签时自动构建客户端并上传到 GitHub Release。
 #
-# 为什么拆成 test / android / ios / windows / server / release 六个作业：
-# - 三个构建作业并行，各自只装自己需要的工具链（Android 要 JDK，iOS 要 macOS，
-#   Windows 要 MSVC 工具链）；
+# 为什么拆成 test / android / windows / server / release 五个作业：
+# - 三个构建作业并行，各自只装自己需要的工具链（Android 要 JDK，Windows 要 MSVC 工具链）；
 # - Release 只在全部产物都就绪后创建一次，避免多个作业并发写同一个 Release 冲突；
 # - 中间产物走 actions/artifact 传递，仓库内不落任何构建残留。
+#
+# 版本号注入：
+# - 客户端版本号与构建号不在 pubspec.yaml 里手动维护，统一在打包命令通过
+#   --build-name / --build-number 与 --dart-define=APP_VERSION / APP_BUILD_NUMBER
+#   / GITHUB_REPO 注入，供系统元数据与软件内检测 GitHub Releases 更新共用。
 #
 # 签名说明：
 # - APK 签名由 client/android/key.properties 驱动（见 build.gradle.kts）。CI 从仓库级
@@ -13,9 +17,7 @@
 #   （storePassword）、ANDROID_KEY_ALIAS（keyAlias，必须与密钥库内 alias 一致）、
 #   ANDROID_KEY_PASSWORD（keyPassword）。密钥库固定还原到
 #   client/android/nut-vault-release.jks，故 storeFile 填 nut-vault-release.jks。
-#   未配置 Secrets 时回退 debug 签名不断链。
-# - IPA 为未签名包（--no-codesign），不能直接装到设备/上架，需要签名时补
-#   证书与描述文件的 Secrets 后改用 xcodebuild export。
+#   未配置 Secrets 时按 ALLOW_DEBUG_SIGNING=1 才允许回退 debug 签名。
 # - 服务端二进制由 server 作业在 ubuntu-latest 上先构建管理页再纯 Go 交叉编译（CGO_ENABLED=0）。
 name: Release
 
@@ -24,7 +26,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   # 与生成 Android 骨架的模板一致（Flutter 3.50.2）；Gradle 由仓库 wrapper 固定为 9.5.0。
@@ -88,7 +90,7 @@ jobs:
             echo '::error::配置 Secrets 后重跑，或设置仓库变量 ALLOW_DEBUG_SIGNING=1 临时放行。'
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/nut-vault-release.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > android/nut-vault-release.jks
           printf 'storeFile=nut-vault-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" \
             > android/key.properties
@@ -114,10 +116,14 @@ jobs:
       # 仓库在 Windows 上开发，gradlew 可能没有可执行位；chmod 无副作用，先补上。
       - name: 构建 release APK
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
           chmod +x android/gradlew
           flutter build apk --release \
-            --build-name="${GITHUB_REF_NAME#v}" \
-            --build-number="${{ github.run_number }}"
+            --build-name="$VERSION" \
+            --build-number="${{ github.run_number }}" \
+            --dart-define="APP_VERSION=$VERSION" \
+            --dart-define="APP_BUILD_NUMBER=${{ github.run_number }}" \
+            --dart-define="GITHUB_REPO=${{ github.repository }}"
         working-directory: client
 
       - name: 以标签命名产物
@@ -130,51 +136,6 @@ jobs:
         with:
           name: apk
           path: client/dist/*.apk
-          if-no-files-found: error
-
-  ios:
-    name: 构建 iOS IPA（未签名）
-    needs: test
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: 拉取依赖
-        run: flutter pub get
-        working-directory: client
-
-      - name: 构建未签名 IPA
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          flutter build ipa --release --no-codesign \
-            --build-name="$VERSION" \
-            --build-number="${{ github.run_number }}"
-
-          # 部分 Flutter 版本 --no-codesign 只产出 xcarchive 不导出 IPA，
-          # 此时把 .app 手工打成 Payload 结构的未签名包，保证产物必然存在。
-          shopt -s nullglob
-          ipas=(build/ios/ipa/*.ipa)
-          if [ ${#ipas[@]} -eq 0 ]; then
-            mkdir -p build/ios/Payload
-            cp -R "build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app" build/ios/Payload/
-            (cd build/ios && zip -qry "nutvault-client-${VERSION}-unsigned.ipa" Payload)
-            ipas=(build/ios/ipa/nutvault-client-${VERSION}-unsigned.ipa)
-          fi
-
-          mkdir -p dist
-          cp "${ipas[0]}" "dist/nutvault-client-${VERSION}-unsigned.ipa"
-        working-directory: client
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ipa
-          path: client/dist/*.ipa
           if-no-files-found: error
 
   windows:
@@ -195,14 +156,21 @@ jobs:
         working-directory: client
 
       - name: 构建 release
-        run: flutter build windows --release
+        run: |
+          $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          flutter build windows --release `
+            --build-name="$v" `
+            --build-number="${{ github.run_number }}" `
+            --dart-define="APP_VERSION=$v" `
+            --dart-define="APP_BUILD_NUMBER=${{ github.run_number }}" `
+            --dart-define="GITHUB_REPO=${{ github.repository }}"
         working-directory: client
 
       - name: 打包发布 zip
         # Windows 端产物是 exe + dll + data 目录的组合，必须整体打包；
         # PDF 预览的 pdfium 在首次构建时联网下载，CI 环境可直接拉取。
         run: |
-          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          $v = $env:GITHUB_REF_NAME -replace '^v', ''
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-client-$v-windows.zip"
         working-directory: client
@@ -280,12 +248,15 @@ jobs:
 
   release:
     name: 上传到 GitHub Release
-    needs: [android, ios, windows, server]
+    needs: [android, windows, server]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          merge-multiple: true
 
       - name: 创建 Release 并上传产物
         uses: softprops/action-gh-release@v2
