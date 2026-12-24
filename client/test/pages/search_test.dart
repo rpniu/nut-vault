@@ -7,7 +7,7 @@ import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/browser_providers.dart';
 import 'package:nutvault/services/providers.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 构造搜索用的 mock 客户端，记录收到的查询词。
 ApiService buildSearchApi(Prefs prefs, List<String> queries) {

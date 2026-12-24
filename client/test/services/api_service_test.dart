@@ -4,7 +4,7 @@ import 'package:nutvault/core/prefs.dart';
 import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/services/api_service.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

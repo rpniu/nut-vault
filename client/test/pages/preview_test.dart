@@ -9,7 +9,7 @@ import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/preview/video_preview.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 构造预览用 mock：文本走 Range 请求返回内容，其余请求返回空列表。
 ApiService buildPreviewApi(Prefs prefs, String textContent, List<String> ranges) {

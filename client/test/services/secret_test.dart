@@ -7,7 +7,7 @@ import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/secret_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

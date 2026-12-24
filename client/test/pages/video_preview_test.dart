@@ -12,7 +12,7 @@ import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/preview/video_preview.dart';
 import 'package:video_player/video_player.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 记录调用参数的播放平台替身。
 ///

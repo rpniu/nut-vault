@@ -1,11 +1,12 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutvault/services/update_service.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 void main() {
   group('compareVersions', () {
@@ -41,6 +42,11 @@ void main() {
         downloadUrl: 'mock://client-win.zip',
         size: 3000,
       ),
+      ReleaseAsset(
+        name: 'SHA256SUMS.txt',
+        downloadUrl: 'mock://SHA256SUMS.txt',
+        size: 200,
+      ),
     ];
 
     test('Android 匹配 client apk', () {
@@ -52,10 +58,33 @@ void main() {
       final ReleaseAsset? picked = selectAssetForPlatform(assets, TargetPlatform.windows);
       expect(picked?.name, 'nutvault-client-1.2.0-windows.zip');
     });
+
+    test('匹配配套 SHA256SUMS.txt 校验文件', () {
+      final ReleaseAsset? checksum = selectChecksumAsset(assets, 'nutvault-client-1.2.0.apk');
+      expect(checksum?.name, 'SHA256SUMS.txt');
+    });
+  });
+
+  group('parseSha256ForAsset', () {
+    test('从 SHA256SUMS.txt 解析对应文件的摘要', () {
+      const String sums = '''
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  nutvault-client-1.2.0.apk
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *./nutvault-client-1.2.0-windows.zip
+''';
+      expect(
+        parseSha256ForAsset(sums, 'nutvault-client-1.2.0.apk'),
+        'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      );
+      expect(
+        parseSha256ForAsset(sums, 'nutvault-client-1.2.0-windows.zip'),
+        'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      );
+      expect(parseSha256ForAsset(sums, 'missing.zip'), isNull);
+    });
   });
 
   group('UpdateService', () {
-    test('发现新版本并匹配当前平台产物', () async {
+    test('发现新版本并匹配当前平台产物与校验文件', () async {
       final Dio dio = Dio();
       dio.httpClientAdapter = MockAdapter((RequestOptions options) async {
         expect(options.uri.path, '/repos/rpniu/nut-vault/releases/latest');
@@ -76,6 +105,11 @@ void main() {
               'browser_download_url': 'mock://nutvault-client-1.5.0-windows.zip',
               'size': 234567,
             },
+            <String, Object?>{
+              'name': 'SHA256SUMS.txt',
+              'browser_download_url': 'mock://SHA256SUMS.txt',
+              'size': 180,
+            },
           ],
         }, 200);
       });
@@ -91,6 +125,7 @@ void main() {
       expect(result.hasUpdate, isTrue);
       expect(result.release.version, '1.5.0');
       expect(result.asset?.name, 'nutvault-client-1.5.0.apk');
+      expect(result.checksumAsset?.name, 'SHA256SUMS.txt');
     });
 
     test('当前版本等于或高于远端时判定已是最新', () async {
@@ -136,16 +171,18 @@ void main() {
       );
     });
 
-    test('downloadAsset 可写入指定路径并上报进度', () async {
+    test('downloadAsset 校验 SHA-256 通过后原子落位', () async {
       final Directory dir = await Directory.systemTemp.createTemp('nutvault_update_test_');
       addTearDown(() async {
         if (await dir.exists()) await dir.delete(recursive: true);
       });
       final String targetPath = '${dir.path}${Platform.pathSeparator}update.zip';
+      const String payload = 'mock-package-bytes';
+      final String expectedHash = sha256.convert(payload.codeUnits).toString();
 
       final Dio dio = Dio();
       dio.httpClientAdapter = MockAdapter((RequestOptions options) async {
-        return ResponseBody.fromString('mock-package-bytes', 200, headers: <String, List<String>>{
+        return ResponseBody.fromString(payload, 200, headers: <String, List<String>>{
           Headers.contentTypeHeader: <String>['application/octet-stream'],
         });
       });
@@ -164,10 +201,50 @@ void main() {
           size: 18,
         ),
         savePath: targetPath,
+        expectedSha256: expectedHash,
       );
 
       expect(saved, targetPath);
-      expect(await File(targetPath).readAsString(), 'mock-package-bytes');
+      expect(await File(targetPath).readAsString(), payload);
+      expect(await File('$targetPath.part').exists(), isFalse);
+    });
+
+    test('downloadAsset 在 SHA-256 不匹配时抛错并清理 .part 残留', () async {
+      final Directory dir = await Directory.systemTemp.createTemp('nutvault_update_bad_hash_');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final String targetPath = '${dir.path}${Platform.pathSeparator}update.zip';
+
+      final Dio dio = Dio();
+      dio.httpClientAdapter = MockAdapter((RequestOptions options) async {
+        return ResponseBody.fromString('corrupted-data', 200, headers: <String, List<String>>{
+          Headers.contentTypeHeader: <String>['application/octet-stream'],
+        });
+      });
+
+      final UpdateService service = UpdateService(
+        dio: dio,
+        repo: 'rpniu/nut-vault',
+        currentVersion: '1.0.0',
+        platform: TargetPlatform.windows,
+      );
+
+      await expectLater(
+        service.downloadAsset(
+          const ReleaseAsset(
+            name: 'nutvault-client-1.5.0-windows.zip',
+            downloadUrl: 'mock://update.zip',
+            size: 14,
+          ),
+          savePath: targetPath,
+          expectedSha256: '0000000000000000000000000000000000000000000000000000000000000000',
+        ),
+        throwsA(isA<UpdateException>().having((UpdateException e) => e.message, 'message', contains('校验失败'))),
+      );
+
+      expect(await File(targetPath).exists(), isFalse);
+      expect(await File('$targetPath.part').exists(), isFalse);
     });
   });
 }

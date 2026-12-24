@@ -7,7 +7,7 @@ import 'package:nutvault/pages/browser_page.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 推进若干帧，等待启动检查与异步登录完成。
 Future<void> pumpFrames(WidgetTester tester) async {

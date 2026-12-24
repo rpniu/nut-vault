@@ -11,7 +11,7 @@ import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/services/upload_service.dart';
 import 'package:nutvault/services/upload_source.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 一次被记录的请求。
 class Call {

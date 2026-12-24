@@ -8,7 +8,7 @@ import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/resource_views.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 构造按路径返回目录内容的 mock 客户端。
 ApiService buildBrowserApi(

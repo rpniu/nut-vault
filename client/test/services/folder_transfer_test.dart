@@ -7,7 +7,7 @@ import 'package:nutvault/services/folder_transfer.dart';
 import 'package:nutvault/services/local_directory.dart';
 import 'package:nutvault/services/upload_service.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 记录写入位置的假下载目录，不落盘。
 class FakeDownloadDirectory implements DownloadDirectory {

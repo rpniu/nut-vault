@@ -8,7 +8,7 @@ import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/download_service.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 /// 记录调用的假平台实现。
 class FakePlatform implements DownloadPlatform {

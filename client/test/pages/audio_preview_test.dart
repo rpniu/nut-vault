@@ -13,7 +13,7 @@ import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/preview/audio_preview.dart';
 import 'package:video_player/video_player.dart';
 
-import 'support/mock_api.dart';
+import '../support/mock_api.dart';
 
 class _FakeAudioPlatform implements PlaybackPlatform {
   _FakeAudioPlatform({
