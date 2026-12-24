@@ -45,7 +45,6 @@ dependencies:
   flutter_svg: ^2.5.1
   pdfx: ^2.11.1
   crypto: ^3.0.8
-  web: ^1.1.2
   file_selector: ^1.1.0
   cryptography: ^2.9.0
   material_ui: ^1.13.0

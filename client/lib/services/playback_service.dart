@@ -2,8 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:video_player/video_player.dart';
 
 import 'playback_source_stub.dart'
-    if (dart.library.io) 'playback_source_io.dart'
-    if (dart.library.js_interop) 'playback_source_web.dart' as platform;
+    if (dart.library.io) 'playback_source_io.dart' as platform;
 
 /// 已准备好的播放源：控制器与它占用的本地资源。
 class PreparedPlayback {

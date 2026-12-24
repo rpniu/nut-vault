@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/resource.dart';
 import 'api_service.dart';
 import 'download_stub.dart'
-    if (dart.library.io) 'download_io.dart'
-    if (dart.library.js_interop) 'download_web.dart' as platform;
+    if (dart.library.io) 'download_io.dart' as platform;
 
 /// 用户取消了保存。
 class DownloadCanceledException implements Exception {

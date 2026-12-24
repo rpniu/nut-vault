@@ -1,8 +1,7 @@
 import 'package:dio/dio.dart';
 
 import 'local_directory_stub.dart'
-    if (dart.library.io) 'local_directory_io.dart'
-    if (dart.library.js_interop) 'local_directory_web.dart' as platform;
+    if (dart.library.io) 'local_directory_io.dart' as platform;
 
 /// 上传源目录中的一个文件。
 class LocalUploadEntry {
