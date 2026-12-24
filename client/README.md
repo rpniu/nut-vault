@@ -1,6 +1,6 @@
 # NutVault 客户端
 
-Flutter 客户端，覆盖 Android、iOS、Web 与 Windows 桌面。浏览、搜索、预览、上传与下载自建 NutVault 服务端上的素材；不内置服务端地址，首次登录时填写。
+Flutter 客户端，覆盖 Android 与 Windows 桌面。浏览、搜索、预览、上传与下载自建 NutVault 服务端上的素材；不内置服务端地址，首次登录时填写。
 
 整体说明见 [../README.md](../README.md)，接口契约见 [../docs/API.md](../docs/API.md)。
 
@@ -10,17 +10,27 @@ Flutter 客户端，覆盖 Android、iOS、Web 与 Windows 桌面。浏览、搜
 
 ```bash
 flutter pub get
-flutter run -d chrome        # 或 -d windows，或已连接的 Android 设备
+flutter run -d windows       # 或已连接的 Android 设备
 ```
 
-登录页的服务端地址按环境填写：桌面与 Web 用 `http://localhost:8080`，Android 模拟器用 `http://10.0.2.2:8080`，真机填电脑的局域网 IP。
+登录页的服务端地址按环境填写：Windows 桌面用 `http://localhost:8080`，Android 模拟器用 `http://10.0.2.2:8080`，真机填电脑的局域网 IP。
 
-## 构建
+## 构建与版本号注入
+
+版本号通过打包命令参数统一注入，不需手工改动 `pubspec.yaml`：
 
 ```bash
-flutter build apk --release       # 产物：build/app/outputs/flutter-apk/app-release.apk
-flutter build windows --release
-flutter build web --release
+flutter build apk --release \
+  --build-name=1.2.0 --build-number=12 \
+  --dart-define=APP_VERSION=1.2.0 \
+  --dart-define=APP_BUILD_NUMBER=12 \
+  --dart-define=GITHUB_REPO=rpniu/nut-vault
+
+flutter build windows --release \
+  --build-name=1.2.0 --build-number=12 \
+  --dart-define=APP_VERSION=1.2.0 \
+  --dart-define=APP_BUILD_NUMBER=12 \
+  --dart-define=GITHUB_REPO=rpniu/nut-vault
 ```
 
 - **签名**：`android/key.properties` 与 `android/app/nut-vault-release.jks` 不入库，缺失时 release 包回退 debug 签名。
@@ -32,14 +42,14 @@ flutter build web --release
 
 ```
 lib/
-├── core/        常量、语义化亮暗主题、本地存储（令牌、用户、服务端地址）
+├── core/        常量（含注入版本号与更新仓库）、语义化亮暗主题、本地存储
 ├── models/      资源、分页、用户、上传任务
-├── services/    HTTP 与鉴权、上传队列、下载落位、密码托管、播放源
+├── services/    HTTP 与鉴权、上传队列、下载落位、密码托管、播放源、更新服务
 ├── pages/       登录、浏览、搜索、预览、设置、强制改密
 └── widgets/     目录树、毛玻璃与状态胶囊、列表与网格、六类预览器、上传面板
 ```
 
-平台差异用条件导入拆成 stub / io / web，`dart:io` 不进 Web 共用代码。
+仅保留 Android 与 Windows 两端；平台差异用条件导入拆成 stub / io。
 
 ## 界面与交互特性
 
@@ -47,6 +57,7 @@ lib/
 - **对比度与无障碍**：亮色语义色（`primary`、`success`、`warning`、`error`）与暗色状态胶囊前景均校准至 WCAG 4.5:1 以上；目录树折叠按钮与面包屑扩大点击热区并补充语义标签及提示文案，旋转动画遵循系统减少动画设置。
 - **舒适阅读与动态字号**：超宽桌面屏下列表与搜索页自动限制最大阅读宽度并居中；网格卡片高度按系统字号缩放比例（`textScaler`）动态扩展，避免大字号下文字溢出或挤压缩略图；空目录直接提供「上传文件」入口。
 - **桌面端快捷键**（浏览页）：`Ctrl+F` / `Cmd+F` 打开搜索，`F5` / `Ctrl+R` / `Cmd+R` 刷新目录与目录树，`Alt+↑` / `Cmd+↑` 返回上一级（非根目录生效）。
+- **软件内更新**（设置页）：查询 `GitHub Releases` 最新正式版本，按语义化版本号对比当前注入版本；自动匹配当前平台产物（Android `.apk` / Windows `-windows.zip`），支持显示更新说明、实时下载进度与取消下载（Android 写入公共「下载」目录，Windows 弹出保存框）。
 
 ## 与服务端的关键约定
 

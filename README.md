@@ -1,6 +1,6 @@
 # NutVault 果壳仓
 
-自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 39 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署主体只有一个可执行文件加一个数据目录，视频缩略图另依赖 FFmpeg（Docker 镜像已内置）。客户端用 Flutter 编写，覆盖 Android、iOS、Web 与 Windows 桌面。
+自托管的多用户素材库。资源以文件形式落盘、元数据存入 SQLite，服务端提供 39 个 HTTP 接口；管理页（Vue 3）构建后内嵌进服务端二进制，部署主体只有一个可执行文件加一个数据目录，视频缩略图另依赖 FFmpeg（Docker 镜像已内置）。客户端用 Flutter 编写，覆盖 Android 与 Windows 桌面。
 
 **当前进度**：服务端、管理页与客户端均已完成（M0–M4），正在做发布前验收（M5，见 `TASKS.md`）。
 
@@ -18,7 +18,7 @@
 - **操作日志**：写操作与校准动作留痕，读操作不记录；支持按动作、操作人、时间区间查询。字段按字符截断到 256，未认证的登录失败不会撑爆库。
 - **安全防护**：用户上传内容与管理页响应带 `nosniff`、CSP 与 `X-Frame-Options`；资源树与运行时目录收紧到 0750、落盘文件 0640；上传落盘用独占占位加会话级互斥，避免并发覆盖；一致性处理前复核差异是否仍然成立，不成立返回 409。
 - **管理页**：七个功能区（统计概览、资源管理、上传审核、回收站、差异校准、操作日志、用户管理），构建产物内嵌在服务端。
-- **客户端**：Android、iOS、Web、Windows 四端。目录浏览（Finder 风格侧栏与目录树、面包屑、列表与网格、图片与视频缩略图、游标分页、排序、桌面端快捷键 `Ctrl/Cmd+F` / `F5` / `Alt+↑`）、搜索（300 ms 防抖、四种语法、按类型分组）、六类预览（图片缩放与滑动切换、视频可选直接播放或下载后播放并支持倍速与全屏、音频播放、文本行号与复制、PDF 翻页、压缩包条目就地预览）、多选上传队列（独立进度、取消、失败重试 3 次、断点续传）、下载（Web 交给浏览器、桌面弹保存框、移动端可写系统下载目录或自选位置），并配备亮暗主题、Liquid Glass 穿透滚动顶栏、WCAG 4.5:1 语义色对比度与网格动态字号适配。
+- **客户端**：Android 与 Windows 双端。目录浏览（Finder 风格侧栏与目录树、面包屑、列表与网格、图片与视频缩略图、游标分页、排序、桌面端快捷键 `Ctrl/Cmd+F` / `F5` / `Alt+↑`）、搜索（300 ms 防抖、四种语法、按类型分组）、六类预览（图片缩放与滑动切换、视频可选直接播放或下载后播放并支持倍速与全屏、音频播放、文本行号与复制、PDF 翻页、压缩包条目就地预览）、多选上传队列（独立进度、取消、失败重试 3 次、断点续传）、下载（桌面弹保存框、Android 可写系统下载目录或自选位置）、软件内更新（检测 GitHub Releases、匹配平台安装包并带进度下载，版本号打包时参数注入），并配备亮暗主题、Liquid Glass 穿透滚动顶栏、WCAG 4.5:1 语义色对比度与网格动态字号适配。
 
 ## 目录结构
 
@@ -32,12 +32,13 @@ nut-vault/
 │   └── vite.config.js      产物输出到 server/internal/api/webui
 ├── docs/
 │   ├── API.md              39 个接口的契约
-│   └── rar-encryption-verification.md
-├── client/                 Flutter 客户端（Android / iOS / Web / Windows）
+│   ├── PLAN.md             设计与决策
+│   └── TASKS.md            分阶段任务卡
+├── client/                 Flutter 客户端（Android / Windows）
 │   ├── lib/
-│   │   ├── core/           常量、主题、本地存储
+│   │   ├── core/           常量（含注入版本号）、主题、本地存储
 │   │   ├── models/         资源、分页、用户、上传任务
-│   │   ├── services/       HTTP 与鉴权、上传队列、下载落位、密码托管
+│   │   ├── services/       HTTP 与鉴权、上传队列、下载落位、密码托管、GitHub 更新
 │   │   ├── pages/          登录、浏览、搜索、预览、设置
 │   │   └── widgets/        目录树、毛玻璃与状态胶囊、列表与网格、六类预览器、上传面板
 │   └── android/            Android 下载落位通道（MediaStore / SAF）
@@ -95,18 +96,17 @@ go build ./cmd/nutvault
 ```bash
 cd client
 flutter pub get
-flutter run -d chrome        # 或 -d windows，或已连接的 Android 设备
+flutter run -d windows       # 或已连接的 Android 设备
 ```
 
-打包：
+打包（版本号通过 `--build-name` / `--build-number` 与 `--dart-define` 注入）：
 
 ```bash
-flutter build apk --release       # Android，产物在 build/app/outputs/flutter-apk/app-release.apk
-flutter build windows --release   # Windows 桌面
-flutter build web --release       # Web
+flutter build apk --release --build-name=1.2.0 --build-number=12 --dart-define=APP_VERSION=1.2.0 --dart-define=APP_BUILD_NUMBER=12
+flutter build windows --release --build-name=1.2.0 --build-number=12 --dart-define=APP_VERSION=1.2.0 --dart-define=APP_BUILD_NUMBER=12
 ```
 
-服务端地址按运行环境填写：真机填局域网 IP（如 `http://192.168.1.10:8080`），Android 模拟器用 `http://10.0.2.2:8080`，桌面与 Web 用 `http://localhost:8080`。
+服务端地址按运行环境填写：真机填局域网 IP（如 `http://192.168.1.10:8080`），Android 模拟器用 `http://10.0.2.2:8080`，Windows 桌面用 `http://localhost:8080`。
 
 Android 构建要求 Gradle 9.5.0、AGP 9.3.1 与 Kotlin Gradle Plugin 2.4.20（Flutter 3.50.2 模板默认值）；首次构建需拉取依赖，耗时明显长于后续构建。
 
@@ -223,17 +223,17 @@ cd client && flutter analyze   # 必须零告警
 
 管理页没有自动化测试，靠手动验证；服务端的静态资源与 SPA 回退有测试覆盖。
 
-另有两个自检脚本：`scripts/check_api_contract.py` 核对契约与实现是否一致，`scripts/smoke_e2e.py` 对运行中的服务端跑全链路冒烟。完整的验收步骤见 [docs/acceptance-checklist.md](docs/acceptance-checklist.md)。
+另有两个自检脚本：`scripts/check_api_contract.py` 核对契约与实现是否一致，`scripts/smoke_e2e.py` 对运行中的服务端跑全链路冒烟。
 
 ## 已知限制
 
-- **客户端仍有少量验收子项未逐一点验。** 46 项手工验收中 45 项通过、1 项部分通过（见 [docs/acceptance-checklist.md](docs/acceptance-checklist.md)）；仅余大文件上传进度/重试次数目视、超 2 MB 文本截断提示与视频倍速/全屏控件待补验。
+- **客户端仍有少量验收子项未逐一点验。** 仅余大文件上传进度/重试次数目视、超 2 MB 文本截断提示与视频倍速/全屏控件待补验。
 - **Web 端不提供流式视频播放。** `<video>` 无法携带 `Authorization` 头，而服务端只接受 Bearer 头，流式请求必然 401；视频入口页的「直接播放」在 Web 上置灰并说明原因，「下载后播放」（取字节后转 Blob URL）可用。桌面与移动端由播放后端下发鉴权头，不受此限制。
 - **Android 客户端允许明文 HTTP。** 主清单开启 `usesCleartextTraffic`（决策 75）：自建服务常见 http 局域网部署，而 ExoPlayer 等 Java HTTP 栈受明文策略限制、dart:io 不受限，不开这一项会出现「登录与下载正常、视频流式失败」。若只允许 HTTPS，应改为 network security config 按域白名单放行。
 - **Android 保存到系统下载目录需要 Android 10 及以上。** 该版本起用 MediaStore 写入公共目录且无需权限；更低版本退回应用专属目录，避免申请存储权限。
 - **密码托管需要本次会话的登录密码。** 密钥由登录密码派生，密码只驻留内存；自动登录（仅凭 refresh token）时没有密码，需重新登录一次才能自动填入加密文件的密码。
-- **7z 没有真实样本验证。** zip 与 rar 用 libarchive 的真实样本验证过（含加密路径，见 [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md)），7z 只覆盖格式识别与错误映射。
-- **solid 压缩包只能读出首个文件。** solid 归档的后续文件依赖前序解码，当前实现基于条目随机读取，后续条目会报「密码错误」（误导性提示）。修复方向见验证文档第 6 节。
+- **7z 没有真实样本验证。** zip 与 rar 用 libarchive 的真实样本验证过（含加密路径），7z 只覆盖格式识别与错误映射。
+- **solid 压缩包需顺序解码。** solid 归档的后续文件依赖前序解码，大包读取后续条目会有额外解码开销。
 - **PDF 的加密标记未检测。** `encrypted` 字段目前只对压缩包回写；PDF 需要解析 trailer 中的加密字典，尚未实现。
 - **一致性校准的「忽略」不持久化。** 忽略只在当前进程内有效，重启后重新扫描会再次列出。
 - **access token 无状态。** 禁用、删除、改密、重置密码或降权后，该用户的 refresh token 会立即全部吊销，但已签发的 access token 在过期前（最长 15 分钟）仍然有效。
@@ -261,8 +261,6 @@ cd client && flutter analyze   # 必须零告警
 | [PLAN.md](PLAN.md) | 设计与 72 项决策，含技术选型与取舍理由 |
 | [docs/API.md](docs/API.md) | 39 个接口的契约：参数、响应体、状态码、错误文案 |
 | [TASKS.md](TASKS.md) | 分阶段任务卡与验收标准 |
-| [docs/acceptance-checklist.md](docs/acceptance-checklist.md) | 验收清单：自动检查命令与 46 项手工验收步骤 |
-| [docs/rar-encryption-verification.md](docs/rar-encryption-verification.md) | 加密 rar 的验证记录与已知限制 |
 
 ## 约束
 

@@ -7,7 +7,7 @@ NutVault：Go 服务端（内嵌 Vue 3 管理页）+ Flutter 客户端。接口�
 - 顺序固定：`cd admin && npm install && npm run build`（产物写入 `server/internal/api/webui`，由 `go:embed` 打进二进制；`admin/vite.config.js` 的 `keepGitkeep` 会在构建后自动补回 `.gitkeep`）→ `cd server && go build ./cmd/nutvault`。只改前端不重建，二进制里仍是旧页面。
 - 验证构建输出到工作区外：`go build -o /tmp/nutvault.exe ./cmd/nutvault`；`go build ./...` 会在仓库留下可执行文件。
 - `cd server && go test ./...`（7 个包有测试、336 个测试函数）；`cd client && flutter test`（81 项）；`cd client && flutter analyze` 必须零告警；改接口后跑 `python scripts/check_api_contract.py`。
-- 发布流水线（`.github/workflows/release.yml`）拆为 `test` / `android` / `ios` / `windows` / `server` / `release` 六个作业；`server` 作业在 `ubuntu-latest` 用 Node 22 构建管理页后再以 `CGO_ENABLED=0` 交叉编译，产物按 `nutvault-client-<ver>-*` 与 `nutvault-server-<ver>-*` 区分。
+- 发布流水线（`.github/workflows/release.yml`）拆为 `test` / `android` / `windows` / `server` / `release` 五个作业；`android` 与 `windows` 构建通过 `--build-name` / `--build-number` 与 `--dart-define=APP_VERSION / APP_BUILD_NUMBER / GITHUB_REPO` 注入版本号；`server` 作业在 `ubuntu-latest` 用 Node 22 构建管理页后再以 `CGO_ENABLED=0` 交叉编译，产物按 `nutvault-client-<ver>-*` 与 `nutvault-server-<ver>-*` 区分。
 - 测试不写工作区、不发真实网络请求：服务端用内存库，客户端用 `client/test/support/mock_api.dart`。临时连本地服务端的 live 测试跑完即删。
 - 测试红了先判断是代码错还是期望过时，不应直接改期望值让测试变绿。
 - Go 命令带 `GOPROXY=https://goproxy.cn,direct`（默认代理返回 502）；npm 用 `registry.npmmirror.com`。新增依赖用 `go get`，不应执行 `go mod tidy`（会删掉已声明但尚未被引用的依赖）。
@@ -56,4 +56,3 @@ NutVault：Go 服务端（内嵌 Vue 3 管理页）+ Flutter 客户端。接口�
 - `docs/API.md`：39 个接口的契约，参数、响应体、状态码、错误文案
 - `PLAN.md`：设计与决策，含技术选型与取舍理由
 - `TASKS.md`：分阶段任务卡与验收标准
-- `docs/acceptance-checklist.md`：自动检查命令与手工验收步骤

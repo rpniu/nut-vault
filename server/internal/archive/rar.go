@@ -90,7 +90,7 @@ func (a *rarArchive) Close() error { return nil }
 //
 // 加密条目在未提供密码时返回 ErrPasswordRequired，密码不正确时返回 ErrWrongPassword。
 // solid 条目依赖前序文件解码结果，rardecode 的 File.Open 不支持随机读取，
-// 因此改走 OpenReader + Next 顺序解码（见 docs/rar-encryption-verification.md 第 6 节）。
+// 因此改走 OpenReader + Next 顺序解码。
 func (a *rarArchive) Open(name string) (io.ReadCloser, error) {
 	target := normalizeName(name)
 	f, ok := a.files[target]
