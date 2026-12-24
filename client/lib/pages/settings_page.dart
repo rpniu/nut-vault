@@ -1,11 +1,15 @@
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/constants.dart';
 import '../core/theme.dart';
+import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
+import '../services/update_service.dart';
 import '../widgets/glass_surface.dart';
 
 /// 设置页：Apple Inset Grouped 风格，包含服务端地址、外观主题与退出登录（决策 58、61）。
@@ -18,9 +22,18 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   late final TextEditingController _serverController;
+  final UpdateService _updateService = UpdateService();
   String? _message;
   bool _testing = false;
   ServerHealth? _health;
+
+  bool _checkingUpdate = false;
+  bool _downloadingUpdate = false;
+  double _downloadProgress = 0;
+  CancelToken? _downloadCancel;
+  UpdateCheckResult? _updateResult;
+  String? _updateMessage;
+  String? _savedUpdatePath;
 
   @override
   void initState() {
@@ -31,6 +44,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
+    _downloadCancel?.cancel();
     _serverController.dispose();
     super.dispose();
   }
@@ -90,6 +104,74 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } finally {
       if (mounted) setState(() => _testing = false);
     }
+  }
+
+  Future<void> _checkUpdate() async {
+    if (_checkingUpdate || _downloadingUpdate) return;
+    setState(() {
+      _checkingUpdate = true;
+      _updateMessage = null;
+      _savedUpdatePath = null;
+    });
+    try {
+      final UpdateCheckResult result = await _updateService.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _updateResult = result;
+        if (!result.hasUpdate) {
+          _updateMessage = '当前已是最新版本';
+        } else if (result.asset == null) {
+          _updateMessage = '发现新版本 v${result.release.version}，但未找到当前平台的安装包';
+        }
+      });
+    } on UpdateException catch (err) {
+      if (!mounted) return;
+      setState(() => _updateMessage = err.message);
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  Future<void> _downloadUpdate() async {
+    final ReleaseAsset? asset = _updateResult?.asset;
+    if (asset == null || _downloadingUpdate) return;
+    final CancelToken cancelToken = CancelToken();
+    _downloadCancel = cancelToken;
+    setState(() {
+      _downloadingUpdate = true;
+      _downloadProgress = 0;
+      _updateMessage = null;
+      _savedUpdatePath = null;
+    });
+    try {
+      final String? saved = await _updateService.downloadAsset(
+        asset,
+        cancelToken: cancelToken,
+        onProgress: (int received, int total) {
+          if (!mounted || total <= 0) return;
+          setState(() => _downloadProgress = received / total);
+        },
+      );
+      if (!mounted) return;
+      if (saved == null) {
+        setState(() => _updateMessage = '已取消下载');
+      } else {
+        setState(() {
+          _savedUpdatePath = saved;
+          _updateMessage = '安装包已保存，请前往打开并完成更新';
+        });
+      }
+    } on UpdateException catch (err) {
+      if (!mounted) return;
+      setState(() => _updateMessage = err.message);
+    } finally {
+      _downloadCancel = null;
+      if (mounted) setState(() => _downloadingUpdate = false);
+    }
+  }
+
+  void _cancelUpdateDownload() {
+    _downloadCancel?.cancel();
   }
 
   Future<void> _signOut() async {
@@ -239,6 +321,168 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ref.read(themeModeProvider.notifier).setMode(selection.first);
                         },
                       ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              _sectionHeader('版本与更新'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          SquircleIconBadge(
+                            icon: Icons.system_update_rounded,
+                            color: vault.textTint,
+                            size: 32,
+                            iconSize: 17,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                const Text('客户端版本', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                Text(
+                                  kAppBuildNumber != '0'
+                                      ? 'v$kAppVersion (#$kAppBuildNumber) · GitHub Releases'
+                                      : 'v$kAppVersion · GitHub Releases',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_updateResult != null && !_updateResult!.hasUpdate && !_checkingUpdate)
+                            StatusPill(
+                              label: '已是最新',
+                              color: vault.success,
+                              icon: Icons.check_circle_rounded,
+                            )
+                          else if (_updateResult?.hasUpdate == true && !_checkingUpdate)
+                            StatusPill(
+                              label: 'v${_updateResult!.release.version}',
+                              color: scheme.primary,
+                              icon: Icons.new_releases_rounded,
+                            ),
+                        ],
+                      ),
+                      if (_updateResult?.hasUpdate == true) ...<Widget>[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: scheme.outlineVariant, width: 0.8),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                '发现新版本 v${_updateResult!.release.version}',
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                              ),
+                              if (_updateResult!.asset != null) ...<Widget>[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${_updateResult!.asset!.name} · ${formatBytes(_updateResult!.asset!.size)}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: scheme.onSurfaceVariant,
+                                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                              if (_updateResult!.release.body.trim().isNotEmpty) ...<Widget>[
+                                const SizedBox(height: 8),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxHeight: 120),
+                                  child: SingleChildScrollView(
+                                    child: Text(
+                                      _updateResult!.release.body.trim(),
+                                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.45),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_downloadingUpdate) ...<Widget>[
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            minHeight: 5,
+                            value: _downloadProgress == 0 ? null : _downloadProgress,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _downloadProgress == 0
+                              ? '正在连接下载…'
+                              : '已下载 ${(_downloadProgress * 100).toStringAsFixed(0)}%',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          if (_downloadingUpdate)
+                            OutlinedButton.icon(
+                              onPressed: _cancelUpdateDownload,
+                              icon: const Icon(Icons.close_rounded, size: 17),
+                              label: const Text('取消下载'),
+                            )
+                          else ...<Widget>[
+                            OutlinedButton.icon(
+                              onPressed: _checkingUpdate ? null : _checkUpdate,
+                              icon: _checkingUpdate
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.refresh_rounded, size: 17),
+                              label: Text(_checkingUpdate ? '检查中…' : '检查更新'),
+                            ),
+                            if (_updateResult?.hasUpdate == true && _updateResult?.asset != null)
+                              FilledButton.icon(
+                                onPressed: _downloadUpdate,
+                                icon: const Icon(Icons.download_rounded, size: 17),
+                                label: const Text('下载更新'),
+                              ),
+                          ],
+                        ],
+                      ),
+                      if (_updateMessage != null) ...<Widget>[
+                        const SizedBox(height: 10),
+                        Text(
+                          _savedUpdatePath != null ? '$_updateMessage\n$_savedUpdatePath' : _updateMessage!,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: (_savedUpdatePath != null || _updateResult?.hasUpdate == false)
+                                ? vault.success
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

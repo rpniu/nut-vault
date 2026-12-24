@@ -2,11 +2,20 @@
 ///
 /// 服务端地址在设置页可改，这里是首次使用时的默认值：
 /// 手机真机填局域网 IP，Android 模拟器用 10.0.2.2 访问宿主机，
-/// Web 与 Windows 桌面用 localhost。
+/// Windows 桌面用 localhost。
 library;
 
 /// 默认服务端地址。
 const String kDefaultServerUrl = 'http://localhost:8080';
+
+/// 应用版本号，打包时通过 `--dart-define=APP_VERSION=x.y.z` 注入。
+const String kAppVersion = String.fromEnvironment('APP_VERSION', defaultValue: '0.0.0-dev');
+
+/// 构建号，打包时通过 `--dart-define=APP_BUILD_NUMBER=n` 注入。
+const String kAppBuildNumber = String.fromEnvironment('APP_BUILD_NUMBER', defaultValue: '0');
+
+/// GitHub Releases 仓库（owner/repo），用于软件内检测与下载更新。
+const String kGithubRepo = String.fromEnvironment('GITHUB_REPO', defaultValue: 'rpniu/nut-vault');
 
 /// 分片大小，与服务端保持一致（决策 44）。
 const int kChunkSize = 5 * 1024 * 1024;
