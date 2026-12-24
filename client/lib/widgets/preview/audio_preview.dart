@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -17,7 +16,6 @@ import '../glass_surface.dart';
 /// 音频预览：复用 `video_player` / `PlaybackPlatform` 播放常见音频容器（PLAN.md 决策 23）。
 ///
 /// 进入后不自动播放，由用户选择「直接播放」（流式）或「下载后播放」（先取到本地再播）。
-/// Web 端 `<video>`/`<audio>` 无法携带 Bearer 头，流式入口置灰并提示使用下载后播放。
 class AudioPreview extends ConsumerStatefulWidget {
   const AudioPreview({
     super.key,
@@ -71,10 +69,8 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
     });
 
     try {
-      final Uri uri = kIsWeb
-          ? Uri.parse(await api.fileTicketUrl(widget.resource.id))
-          : Uri.parse(api.fileUrl(widget.resource.id));
-      final Map<String, String>? headers = kIsWeb || token == null || token.isEmpty
+      final Uri uri = Uri.parse(api.fileUrl(widget.resource.id));
+      final Map<String, String>? headers = token == null || token.isEmpty
           ? null
           : <String, String>{'Authorization': 'Bearer $token'};
       final PreparedPlayback prepared = _platform.prepareStreaming(uri, headers: headers);

@@ -9,13 +9,10 @@ import 'android_directory.dart';
 import 'download_io.dart' show uniqueFilePath;
 import 'local_directory.dart';
 
-/// iOS 没有可用的目录选择器（file_selector 未实现 getDirectoryPath），其余 io 平台都支持。
-bool get supportsDirectoryTransfer => defaultTargetPlatform != TargetPlatform.iOS;
+/// Android 与 Windows 平台均支持目录上传/下载。
+bool get supportsDirectoryTransfer => true;
 
 Future<UploadDirectory?> pickUploadDirectory() async {
-  if (defaultTargetPlatform == TargetPlatform.iOS) {
-    throw UnsupportedError('iOS 不支持选择文件夹');
-  }
   if (defaultTargetPlatform == TargetPlatform.android) {
     return AndroidUploadDirectory.pick();
   }
@@ -26,9 +23,6 @@ Future<UploadDirectory?> pickUploadDirectory() async {
 }
 
 Future<DownloadDirectory?> pickDownloadDirectory() async {
-  if (defaultTargetPlatform == TargetPlatform.iOS) {
-    throw UnsupportedError('iOS 不支持选择保存目录');
-  }
   if (defaultTargetPlatform == TargetPlatform.android) {
     return AndroidDownloadDirectory.pick();
   }

@@ -1,8 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../models/resource.dart';
-import 'local_saved_stub.dart'
-    if (dart.library.io) 'local_saved_io.dart' as platform;
+import 'local_saved_io.dart' as platform;
 
 /// 保存在应用私有目录中的本地资源元数据。
 class SavedResource {

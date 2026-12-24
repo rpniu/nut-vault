@@ -143,7 +143,7 @@ Future<String?> saveTempFile(
     return saver.saveToDownloads(sourcePath: temp.path, fileName: fileName, mime: mime);
   }
 
-  // iOS：默认写应用文档目录（在「文件」App 中可见），另选位置走系统导出面板。
+  // Windows 等非 Android 端：默认写应用文档目录，另选位置走系统导出面板。
   if (!chooseLocation) {
     final Directory dir = await getApplicationDocumentsDirectory();
     final String target = uniqueFilePath(dir.path, fileName);
@@ -151,7 +151,7 @@ Future<String?> saveTempFile(
     return target;
   }
 
-  // 导出面板只接受完整字节，此处会把文件读入内存；iOS 上没有可流式写入的公开接口。
+  // 导出面板只接受完整字节，此处会把文件读入内存。
   final Uint8List bytes = await File(temp.path).readAsBytes();
   final Uri? uri = await FilePicker.saveFile(
     fileName: fileName,

@@ -1,7 +1,6 @@
 import 'package:dio/dio.dart';
 
-import 'local_directory_stub.dart'
-    if (dart.library.io) 'local_directory_io.dart' as platform;
+import 'local_directory_io.dart' as platform;
 
 /// 上传源目录中的一个文件。
 class LocalUploadEntry {
@@ -58,8 +57,6 @@ abstract class DownloadDirectory {
 }
 
 /// 当前平台是否支持选择目录上传与下载。
-///
-/// iOS 的目录选择器不可用（file_selector 未实现 getDirectoryPath），Web 不需要。
 bool get supportsDirectoryTransfer => platform.supportsDirectoryTransfer;
 
 /// 选择上传源目录；用户取消返回 null。

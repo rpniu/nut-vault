@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,10 +85,8 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     });
 
     try {
-      final Uri uri = kIsWeb
-          ? Uri.parse(await api.fileTicketUrl(widget.resource.id))
-          : Uri.parse(api.fileUrl(widget.resource.id));
-      final Map<String, String>? headers = kIsWeb || token == null || token.isEmpty
+      final Uri uri = Uri.parse(api.fileUrl(widget.resource.id));
+      final Map<String, String>? headers = token == null || token.isEmpty
           ? null
           : <String, String>{'Authorization': 'Bearer $token'};
       final PreparedPlayback prepared = _platform.prepareStreaming(uri, headers: headers);

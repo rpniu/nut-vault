@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../models/resource.dart';
 import 'api_service.dart';
-import 'download_stub.dart'
-    if (dart.library.io) 'download_io.dart' as platform;
+import 'download_io.dart' as platform;
 import 'local_saved_service.dart';
 
 /// 用户取消了保存。

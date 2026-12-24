@@ -48,9 +48,9 @@ Future<PickedUploads> resolvePickedEntries(List<PickedEntry> entries) async {
 
   for (final PickedEntry entry in entries) {
     final String? path = entry.path;
-    // Web 端只有 blob，移动端部分来源也没有本地路径，只能读入内存。
+    // 部分移动端来源没有本地路径，只能读入内存。
     Uint8List? bytes;
-    if (kIsWeb || path == null) {
+    if (path == null) {
       bytes = await entry.readBytes();
     }
 

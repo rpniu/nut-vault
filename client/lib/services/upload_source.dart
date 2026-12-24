@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-import 'upload_source_stub.dart' if (dart.library.io) 'upload_source_io.dart' as platform;
+import 'upload_source_io.dart' as platform;
 
 /// 上传数据源。
 ///
