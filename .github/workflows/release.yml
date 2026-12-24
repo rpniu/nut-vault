@@ -113,11 +113,13 @@ jobs:
         run: flutter pub get
         working-directory: client
 
-      # 仓库在 Windows 上开发，gradlew 可能没有可执行位；chmod 无副作用，先补上。
+      # client/android/.gitignore 默认忽略 gradlew；存在时补上可执行位，缺失时由 flutter build apk 自动注入。
       - name: 构建 release APK
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          chmod +x android/gradlew
+          if [ -f android/gradlew ]; then
+            chmod +x android/gradlew
+          fi
           flutter build apk --release \
             --build-name="$VERSION" \
             --build-number="${{ github.run_number }}" \
