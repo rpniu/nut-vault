@@ -17,17 +17,15 @@ type Handler struct {
 	Cfg       *config.Config
 	Store     *store.Store
 	Auth      *auth.Service
-	Version   string
 	DiskUsage DiskUsageFunc
 }
 
 // New 创建处理器集合实例。
-func New(cfg *config.Config, st *store.Store, au *auth.Service, version string, diskUsage DiskUsageFunc) *Handler {
+func New(cfg *config.Config, st *store.Store, au *auth.Service, diskUsage DiskUsageFunc) *Handler {
 	return &Handler{
 		Cfg:       cfg,
 		Store:     st,
 		Auth:      au,
-		Version:   version,
 		DiskUsage: diskUsage,
 	}
 }

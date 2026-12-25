@@ -52,8 +52,6 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-const testVersion = "0.1.0"
-
 // newTestServer 创建使用内存库与测试时钟的接口层实例。
 func newTestServer(t *testing.T) (*Server, *auth.Service, *fakeClock) {
 	t.Helper()
@@ -81,7 +79,7 @@ func newTestServer(t *testing.T) (*Server, *auth.Service, *fakeClock) {
 		TrashWarnBytes: int64(config.DefaultTrashWarnMB) << 20,
 		JWTSecret:      "test-secret",
 	}
-	return New(cfg, st, au, testVersion), au, clock
+	return New(cfg, st, au), au, clock
 }
 
 // request 构造并执行一次请求。

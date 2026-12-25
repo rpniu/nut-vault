@@ -22,7 +22,6 @@ type Server struct {
 	store   *store.Store
 	auth    *auth.Service
 	thumbs  *thumb.Generator
-	version string
 	mux     *http.ServeMux
 	// now 返回当前时间，测试可注入。
 	now func() time.Time
@@ -37,13 +36,12 @@ type Server struct {
 }
 
 // New 创建接口层实例并注册路由。
-func New(cfg *config.Config, st *store.Store, au *auth.Service, version string) *Server {
+func New(cfg *config.Config, st *store.Store, au *auth.Service) *Server {
 	s := &Server{
 		cfg:          cfg,
 		store:        st,
 		auth:         au,
 		thumbs:       thumb.New(filepath.Join(cfg.RuntimeRoot(), config.ThumbsDirName), cfg.FFmpegPath),
-		version:      version,
 		mux:          http.NewServeMux(),
 		now:          model.Now,
 		freeSpace:    diskFree,

@@ -47,7 +47,7 @@ func newLayoutServer(t *testing.T) (*Server, *auth.Service) {
 		TrashWarnBytes: int64(config.DefaultTrashWarnMB) << 20,
 		JWTSecret:      "test-secret",
 	}
-	return New(cfg, st, au, testVersion), au
+	return New(cfg, st, au), au
 }
 
 // TestPathRoots 路径映射：资源走 library，回收站、待审核与上传会话走 runtime。

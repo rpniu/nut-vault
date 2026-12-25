@@ -18,10 +18,6 @@ import (
 	"nutvault/internal/store"
 )
 
-// version 是服务端版本号，客户端据此判断主版本是否兼容（决策 48）。
-// 构建时可通过 -ldflags "-X main.version=x.y.z" 覆盖。
-var version = "0.1.0"
-
 const (
 	shutdownTimeout = 10 * time.Second
 	// uploadCleanupInterval 是过期上传会话的清理间隔（决策 73）。
@@ -60,7 +56,7 @@ func run() error {
 		return fmt.Errorf("初始化管理员账号失败: %w", err)
 	}
 
-	apiSrv := api.New(cfg, st, authSvc, version)
+	apiSrv := api.New(cfg, st, authSvc)
 
 	// 启动时扫描一次元数据与磁盘的一致性，只列出差异，不做任何改动（决策 5）。
 	if count, err := apiSrv.ScanConsistency(context.Background()); err != nil {
@@ -122,7 +118,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("NutVault %s 监听所有网卡 :%s", version, cfg.Port)
+		log.Printf("NutVault 监听所有网卡 :%s", cfg.Port)
 		log.Printf("本地打开 http://localhost:%s", cfg.Port)
 		if cfg.EnvFile != "" {
 			log.Printf("已加载配置文件 %s", cfg.EnvFile)

@@ -12,5 +12,5 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newHandler() *handler.Handler {
-	return handler.New(s.cfg, s.store, s.auth, s.version, s.diskUsage)
+	return handler.New(s.cfg, s.store, s.auth, s.diskUsage)
 }
