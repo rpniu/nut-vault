@@ -247,4 +247,94 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *./nutvault-cli
       expect(await File('$targetPath.part').exists(), isFalse);
     });
   });
+
+  group('extractChangelogSection', () {
+    const String changelog = '''
+# 更新日志
+
+## v1.2.0
+
+### 新增
+- 支持轻量 Markdown 更新日志。
+
+### 修复
+- 修复重新登录状态残留问题。
+
+## [1.1.0] - 2026-12-01
+
+- 初始版本。
+''';
+
+    test('按版本号提取对应小节', () {
+      final String notes = extractChangelogSection(changelog, '1.2.0');
+      expect(notes, contains('### 新增'));
+      expect(notes, contains('支持轻量 Markdown 更新日志。'));
+      expect(notes, isNot(contains('初始版本')));
+    });
+
+    test('兼容带方括号与日期的标题格式', () {
+      final String notes = extractChangelogSection(changelog, 'v1.1.0');
+      expect(notes, '- 初始版本。');
+    });
+
+    test('未找到匹配版本时返回空字符串', () {
+      expect(extractChangelogSection(changelog, '9.9.9'), isEmpty);
+    });
+  });
+
+  group('CHANGELOG.md fallback', () {
+    test('selectChangelogAsset 匹配 CHANGELOG.md 产物', () {
+      const List<ReleaseAsset> assets = <ReleaseAsset>[
+        ReleaseAsset(name: 'nutvault-client-1.5.0.apk', downloadUrl: 'mock://apk', size: 100),
+        ReleaseAsset(name: 'CHANGELOG.md', downloadUrl: 'mock://changelog.md', size: 50),
+      ];
+      expect(selectChangelogAsset(assets)?.name, 'CHANGELOG.md');
+    });
+
+    test('Release body 为空时自动从 CHANGELOG.md 产物提取说明', () async {
+      final Dio dio = Dio();
+      dio.httpClientAdapter = MockAdapter((RequestOptions options) async {
+        if (options.uri.path == '/repos/rpniu/nut-vault/releases/latest') {
+          return jsonBody(<String, Object?>{
+            'tag_name': 'v1.5.0',
+            'name': 'Release 1.5.0',
+            'body': '',
+            'html_url': 'mock://release',
+            'assets': <Object?>[
+              <String, Object?>{
+                'name': 'nutvault-client-1.5.0.apk',
+                'browser_download_url': 'mock://nutvault-client-1.5.0.apk',
+                'size': 123,
+              },
+              <String, Object?>{
+                'name': 'CHANGELOG.md',
+                'browser_download_url': 'mock://changelog.md',
+                'size': 80,
+              },
+            ],
+          }, 200);
+        }
+        if (options.uri.toString() == 'mock://changelog.md') {
+          return ResponseBody.fromString(
+            '# 更新日志\n\n## v1.5.0\n- 来自 CHANGELOG.md 的更新说明。\n',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>['text/plain; charset=utf-8'],
+            },
+          );
+        }
+        return jsonBody(<String, Object?>{'message': 'Not Found'}, 404);
+      });
+
+      final UpdateService service = UpdateService(
+        dio: dio,
+        repo: 'rpniu/nut-vault',
+        currentVersion: '1.4.0',
+        platform: TargetPlatform.android,
+      );
+
+      final UpdateCheckResult result = await service.checkForUpdate();
+      expect(result.release.body, '- 来自 CHANGELOG.md 的更新说明。');
+    });
+  });
 }

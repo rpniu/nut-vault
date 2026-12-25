@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_info_provider.dart';
 import 'providers.dart';
 import 'update_service.dart';
 
@@ -78,7 +79,7 @@ final NotifierProvider<IgnoredUpdateVersionNotifier, String?> ignoredUpdateVersi
     NotifierProvider<IgnoredUpdateVersionNotifier, String?>(IgnoredUpdateVersionNotifier.new);
 
 final Provider<UpdateService> updateServiceProvider = Provider<UpdateService>(
-  (Ref ref) => UpdateService(),
+  (Ref ref) => UpdateService(currentVersion: ref.watch(appInfoProvider).version),
 );
 
 class UpdateController extends Notifier<UpdateState> {

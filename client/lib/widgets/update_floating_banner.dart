@@ -30,20 +30,20 @@ class UpdateFloatingBanner extends ConsumerWidget {
     final VaultColors vault = context.vaultColors;
     final bool wide = MediaQuery.sizeOf(context).width >= 720;
 
+    final EdgeInsets safe = MediaQuery.paddingOf(context);
     final Widget card = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: wide ? 360 : double.infinity),
+      constraints: const BoxConstraints(maxWidth: 360),
       child: Material(
         color: Colors.transparent,
-        child: ClipRRect(
+        child: GlassSurface(
           borderRadius: BorderRadius.circular(16),
-          child: GlassSurface(
-            border: Border.all(
-              color: hasError
-                  ? scheme.error.withValues(alpha: 0.45)
-                  : scheme.outlineVariant.withValues(alpha: 0.9),
-              width: 0.9,
-            ),
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          border: Border.all(
+            color: hasError
+                ? scheme.error.withValues(alpha: 0.45)
+                : scheme.outlineVariant.withValues(alpha: 0.9),
+            width: 0.9,
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,7 +99,7 @@ class UpdateFloatingBanner extends ConsumerWidget {
                               state.savedPath!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                             )
                           else if (hasError && state.message != null)
                             Text(
@@ -113,16 +113,19 @@ class UpdateFloatingBanner extends ConsumerWidget {
                               state.result!.asset!.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                             ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 17),
-                      tooltip: '关闭提示',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: controller.dismissBanner,
+                    Semantics(
+                      label: '关闭提示',
+                      button: true,
+                      child: IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 17),
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                        onPressed: controller.dismissBanner,
+                      ),
                     ),
                   ],
                 ),
@@ -140,8 +143,8 @@ class UpdateFloatingBanner extends ConsumerWidget {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       ),
                       onPressed: controller.cancelDownload,
                       child: const Text('取消下载'),
@@ -154,8 +157,8 @@ class UpdateFloatingBanner extends ConsumerWidget {
                     children: <Widget>[
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                           textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                         onPressed: () => controller.openSavedLocation(),
@@ -171,8 +174,8 @@ class UpdateFloatingBanner extends ConsumerWidget {
                     children: <Widget>[
                       TextButton(
                         style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
                         onPressed: () => controller.ignoreVersion(state.result!.release.version),
                         child: const Text('忽略此版本'),
@@ -181,8 +184,8 @@ class UpdateFloatingBanner extends ConsumerWidget {
                         const SizedBox(width: 6),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                           ),
                           onPressed: controller.startDownload,
@@ -196,14 +199,12 @@ class UpdateFloatingBanner extends ConsumerWidget {
               ],
             ),
           ),
-        ),
       ),
     );
 
-    final EdgeInsets safe = MediaQuery.paddingOf(context);
     return Positioned(
-      right: 16,
-      left: wide ? null : 16,
+      right: safe.right + 16,
+      left: wide ? null : safe.left + 16,
       bottom: safe.bottom + 16,
       child: card,
     );

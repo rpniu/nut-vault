@@ -255,6 +255,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -269,7 +271,29 @@ jobs:
           done > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: 创建 Release 并上传产物
+      - name: 从 CHANGELOG.md 提取当前版本更新日志
+        id: changelog
+        run: |
+          if [ -f CHANGELOG.md ]; then
+            cp CHANGELOG.md dist/CHANGELOG.md
+          fi
+          python3 scripts/extract_changelog.py --version "$GITHUB_REF_NAME" --output release-notes.md
+          if [ -s release-notes.md ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 创建 Release 并上传产物（使用 CHANGELOG.md）
+        if: steps.changelog.outputs.has_notes == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/**/*
+          body_path: release-notes.md
+          generate_release_notes: false
+
+      - name: 创建 Release 并上传产物（自动生成说明兜底）
+        if: steps.changelog.outputs.has_notes != 'true'
         uses: softprops/action-gh-release@v3
         with:
           files: dist/**/*

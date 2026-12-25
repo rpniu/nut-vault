@@ -52,6 +52,17 @@ class AppReleaseInfo {
   /// 去掉前导 v 的规范版本号，例如 `v1.2.3` → `1.2.3`。
   String get version => normalizeVersion(tagName);
 
+  AppReleaseInfo copyWith({String? body}) {
+    return AppReleaseInfo(
+      tagName: tagName,
+      name: name,
+      body: body ?? this.body,
+      htmlUrl: htmlUrl,
+      publishedAt: publishedAt,
+      assets: assets,
+    );
+  }
+
   factory AppReleaseInfo.fromJson(Map<String, dynamic> json) {
     final List<dynamic> rawAssets = json['assets'] as List<dynamic>? ?? const <dynamic>[];
     final DateTime? published = DateTime.tryParse(json['published_at'] as String? ?? '');
@@ -112,6 +123,36 @@ String normalizeVersion(String raw) {
     cleaned = cleaned.substring(0, plusIndex);
   }
   return cleaned;
+}
+
+/// 从 `CHANGELOG.md` 中提取指定版本的小节内容（不含 `## vX.Y.Z` 标题行）。
+///
+/// 兼容 `## v1.2.3`、`## 1.2.3`、`## [v1.2.3]`、`## [1.2.3] - 2026-12-24` 等常见标题格式。
+/// 未找到匹配版本时返回空字符串。
+String extractChangelogSection(String markdown, String version) {
+  final String target = normalizeVersion(version);
+  if (target.isEmpty) return '';
+
+  final List<String> lines = const LineSplitter().convert(markdown);
+  final RegExp headingPattern = RegExp(r'^##\s+\[?v?([^\]\s]+)\]?');
+  int startIndex = -1;
+  int endIndex = lines.length;
+
+  for (int i = 0; i < lines.length; i++) {
+    final String trimmed = lines[i].trim();
+    if (!trimmed.startsWith('## ')) continue;
+    if (startIndex >= 0) {
+      endIndex = i;
+      break;
+    }
+    final RegExpMatch? match = headingPattern.firstMatch(trimmed);
+    if (match != null && normalizeVersion(match.group(1) ?? '') == target) {
+      startIndex = i + 1;
+    }
+  }
+
+  if (startIndex < 0) return '';
+  return lines.sublist(startIndex, endIndex).join('\n').trim();
 }
 
 /// 语义化版本号比较：返回 `< 0` 表示 a < b，`0` 表示相等，`> 0` 表示 a > b。
@@ -197,6 +238,14 @@ ReleaseAsset? selectChecksumAsset(List<ReleaseAsset> assets, String targetAssetN
   for (final ReleaseAsset asset in assets) {
     final String lower = asset.name.toLowerCase();
     if (lower == 'sha256sums.txt' || lower == 'sha256sums') return asset;
+  }
+  return null;
+}
+
+/// 从 Release 产物列表中查找随版本上传的 `CHANGELOG.md` 文件。
+ReleaseAsset? selectChangelogAsset(List<ReleaseAsset> assets) {
+  for (final ReleaseAsset asset in assets) {
+    if (asset.name.toLowerCase() == 'changelog.md') return asset;
   }
   return null;
 }
@@ -299,6 +348,35 @@ class UpdateService {
 
   String get latestReleaseApiUrl => 'https://api.github.com/repos/$repo/releases/latest';
 
+  /// 当 Release 正文为空时，尝试从随版本上传的 `CHANGELOG.md` 产物中提取对应版本说明。
+  Future<String> _fetchChangelogFromAsset(
+    AppReleaseInfo release, {
+    CancelToken? cancelToken,
+  }) async {
+    final ReleaseAsset? changelogAsset = selectChangelogAsset(release.assets);
+    if (changelogAsset == null) return '';
+    try {
+      final Response<String> response = await _dio.get<String>(
+        changelogAsset.downloadUrl,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          sendTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 6),
+          headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'},
+        ),
+      );
+      final String? raw = response.data;
+      if (raw == null || raw.trim().isEmpty) return '';
+      return extractChangelogSection(raw, release.version);
+    } on DioException catch (err) {
+      if (CancelToken.isCancel(err)) rethrow;
+      return '';
+    } on Object {
+      return '';
+    }
+  }
+
   /// 查询 GitHub Releases 最新正式发行版，并匹配当前平台安装包与校验文件。
   Future<UpdateCheckResult> checkForUpdate({CancelToken? cancelToken}) async {
     try {
@@ -316,9 +394,15 @@ class UpdateService {
       if (data is! Map<String, dynamic>) {
         throw const UpdateException('更新源返回格式异常');
       }
-      final AppReleaseInfo release = AppReleaseInfo.fromJson(data);
+      AppReleaseInfo release = AppReleaseInfo.fromJson(data);
       if (release.tagName.isEmpty) {
         throw const UpdateException('未获取到有效的发行版本号');
+      }
+      if (release.body.trim().isEmpty) {
+        final String fallbackNotes = await _fetchChangelogFromAsset(release, cancelToken: cancelToken);
+        if (fallbackNotes.isNotEmpty) {
+          release = release.copyWith(body: fallbackNotes);
+        }
       }
       final bool hasUpdate = compareVersions(release.version, currentVersion) > 0;
       final ReleaseAsset? asset = selectAssetForPlatform(release.assets, _effectivePlatform);
