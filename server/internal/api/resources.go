@@ -305,7 +305,7 @@ func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 			msg := msgInternal
 			var ae *apiError
 			if errors.As(err, &ae) {
-				msg = ae.msg
+				msg = ae.Msg
 			} else {
 				log.Printf("批量操作 %s 失败: %v", resourceID, err)
 			}

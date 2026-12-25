@@ -563,7 +563,7 @@ func (s *Server) cleanupUploadSession(ctx context.Context, uploadID string) bool
 func (s *Server) ownedSession(ctx context.Context, uploadID string) (*store.UploadSession, error) {
 	id, ok := identityFrom(ctx)
 	if !ok {
-		return nil, &apiError{code: http.StatusUnauthorized, msg: msgUnauthorized}
+		return nil, &apiError{Code: http.StatusUnauthorized, Msg: msgUnauthorized}
 	}
 
 	sess, err := s.store.GetUploadSession(ctx, uploadID)
@@ -574,10 +574,10 @@ func (s *Server) ownedSession(ctx context.Context, uploadID string) (*store.Uplo
 		return nil, err
 	}
 	if sess.UserID != id.UserID && !id.IsAdmin() {
-		return nil, &apiError{code: http.StatusForbidden, msg: "无权操作该上传会话"}
+		return nil, &apiError{Code: http.StatusForbidden, Msg: "无权操作该上传会话"}
 	}
 	if !sess.ExpiresAt.After(s.now()) {
-		return nil, &apiError{code: http.StatusGone, msg: "上传会话已过期"}
+		return nil, &apiError{Code: http.StatusGone, Msg: "上传会话已过期"}
 	}
 	return sess, nil
 }
@@ -620,7 +620,7 @@ func (s *Server) mergeChunks(sess *store.UploadSession, dest string) (string, er
 			out.Close()
 			os.Remove(dest)
 			if isDiskFull(err) {
-				return "", &apiError{code: http.StatusInsufficientStorage, msg: "磁盘空间不足"}
+				return "", &apiError{Code: http.StatusInsufficientStorage, Msg: "磁盘空间不足"}
 			}
 			log.Printf("合并分片失败: %v", err)
 			return "", internalError("合并分片失败")
@@ -636,7 +636,7 @@ func (s *Server) mergeChunks(sess *store.UploadSession, dest string) (string, er
 	if err := out.Close(); err != nil {
 		os.Remove(dest)
 		if isDiskFull(err) {
-			return "", &apiError{code: http.StatusInsufficientStorage, msg: "磁盘空间不足"}
+			return "", &apiError{Code: http.StatusInsufficientStorage, Msg: "磁盘空间不足"}
 		}
 		log.Printf("关闭合并文件失败: %v", err)
 		return "", internalError("合并分片失败")
@@ -709,7 +709,7 @@ func (s *Server) reserveTarget(ctx context.Context, sess *store.UploadSession) (
 		}
 		if !errors.Is(err, os.ErrExist) {
 			if isDiskFull(err) {
-				return "", "", &apiError{code: http.StatusInsufficientStorage, msg: "磁盘空间不足"}
+				return "", "", &apiError{Code: http.StatusInsufficientStorage, Msg: "磁盘空间不足"}
 			}
 			log.Printf("占位目标文件失败: %v", err)
 			return "", "", internalError("落盘失败")
@@ -866,7 +866,7 @@ func (s *Server) checkDiskSpace(relPath string, need int64) error {
 		return nil
 	}
 	if uint64(need) > free {
-		return &apiError{code: http.StatusInsufficientStorage, msg: "磁盘空间不足"}
+		return &apiError{Code: http.StatusInsufficientStorage, Msg: "磁盘空间不足"}
 	}
 	return nil
 }

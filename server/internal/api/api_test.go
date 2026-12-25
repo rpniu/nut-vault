@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"nutvault/internal/api/middleware"
 	"nutvault/internal/auth"
 	"nutvault/internal/config"
 	"nutvault/internal/store"
@@ -153,8 +154,11 @@ func TestHealth(t *testing.T) {
 	}
 
 	body := decodeBody(t, rec)
-	if body["status"] != "ok" || body["version"] != testVersion {
+	if body["status"] != "ok" {
 		t.Errorf("响应体 = %v", body)
+	}
+	if _, exists := body["version"]; exists {
+		t.Errorf("不应返回 version 字段, 实际响应体 = %v", body)
 	}
 	if body["resource_count"] != float64(0) || body["pending_count"] != float64(0) {
 		t.Errorf("计数 = %v / %v, 期望 0", body["resource_count"], body["pending_count"])
@@ -169,10 +173,10 @@ func TestCORSHeaders(t *testing.T) {
 
 	rec := request(t, srv, http.MethodGet, "/api/health", nil, "")
 	want := map[string]string{
-		"Access-Control-Allow-Origin":   corsAllowOrigin,
-		"Access-Control-Allow-Methods":  corsAllowMethods,
-		"Access-Control-Allow-Headers":  corsAllowHeaders,
-		"Access-Control-Expose-Headers": corsExposeHeaders,
+		"Access-Control-Allow-Origin":   middleware.CORSAllowOrigin,
+		"Access-Control-Allow-Methods":  middleware.CORSAllowMethods,
+		"Access-Control-Allow-Headers":  middleware.CORSAllowHeaders,
+		"Access-Control-Expose-Headers": middleware.CORSExposeHeaders,
 	}
 	for header, value := range want {
 		if got := rec.Header().Get(header); got != value {
@@ -184,7 +188,7 @@ func TestCORSHeaders(t *testing.T) {
 	if preflight.Code != http.StatusNoContent {
 		t.Errorf("预检状态码 = %d, 期望 204", preflight.Code)
 	}
-	if got := preflight.Header().Get("Access-Control-Allow-Origin"); got != corsAllowOrigin {
+	if got := preflight.Header().Get("Access-Control-Allow-Origin"); got != middleware.CORSAllowOrigin {
 		t.Errorf("预检响应缺少 CORS 头: %q", got)
 	}
 }

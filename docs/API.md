@@ -80,14 +80,13 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 
 ### `GET /api/health`
 
-无需鉴权。客户端据此探测连通性、获取上传上限与版本号。
+无需鉴权。客户端据此探测连通性与获取上传上限。
 
 **响应 200**
 
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
   "resource_count": 42,
   "pending_count": 3,
   "max_upload_bytes": 2147483648,
@@ -98,7 +97,6 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `status` | string | 固定 `ok` |
-| `version` | string | 服务端版本，客户端比对主版本号，不兼容时提示升级（决策 48） |
 | `resource_count` | int | 正式资源总数（不含待审核） |
 | `pending_count` | int | 待审核数量 |
 | `max_upload_bytes` | int | 单文件上限（决策 43，默认 2 GB） |
