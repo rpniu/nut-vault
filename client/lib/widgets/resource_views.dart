@@ -50,6 +50,8 @@ class ResourceListView extends StatelessWidget {
             : 16;
         return ListView.builder(
           controller: controller,
+          // 确保内容不足一屏时仍可下拉触发 RefreshIndicator。
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(horizontal, topPadding, horizontal, selecting ? 96 : 20),
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
@@ -101,7 +103,7 @@ class ResourceListView extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: Row(
                       children: <Widget>[
-                        if (selecting && item.isFile) ...<Widget>[
+                        if (selecting) ...<Widget>[
                           Semantics(
                             selected: selected,
                             label: selected ? '已选中' : '未选中',
@@ -320,8 +322,8 @@ class ResourceGridView extends StatelessWidget {
     super.key,
     required this.items,
     required this.controller,
-    required this.thumbnailUrl,
-    required this.imageHeaders,
+    this.thumbnailUrl,
+    this.imageHeaders = const <String, String>{},
     required this.onOpenDir,
     this.onOpenFile,
     this.selectedIds = const <String>{},
@@ -332,7 +334,7 @@ class ResourceGridView extends StatelessWidget {
 
   final List<Resource> items;
   final ScrollController controller;
-  final String Function(String id) thumbnailUrl;
+  final String Function(String id)? thumbnailUrl;
   final Map<String, String> imageHeaders;
   final ValueChanged<Resource> onOpenDir;
   final ValueChanged<Resource>? onOpenFile;
@@ -354,6 +356,8 @@ class ResourceGridView extends StatelessWidget {
 
     return GridView.builder(
       controller: controller,
+      // 确保内容不足一屏时仍可下拉触发 RefreshIndicator。
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(16, topPadding, 16, selecting ? 96 : 20),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 196,
@@ -405,7 +409,7 @@ class ResourceGridView extends StatelessWidget {
                       fit: StackFit.expand,
                       children: <Widget>[
                         _preview(context, item),
-                        if (selecting && item.isFile)
+                        if (selecting)
                           Positioned(
                             top: 8,
                             left: 8,
@@ -492,7 +496,8 @@ class ResourceGridView extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
     final Color tint = vault.colorForKind(item.kind, isDir: item.isDir);
-    final bool hasThumbnail = item.kind == 'image' || item.kind == 'video';
+    final bool hasThumbnail =
+        thumbnailUrl != null && (item.kind == 'image' || item.kind == 'video');
 
     if (item.isDir || !hasThumbnail || item.encrypted) {
       return Container(
@@ -519,7 +524,7 @@ class ResourceGridView extends StatelessWidget {
     final Widget thumbnail = ColoredBox(
       color: scheme.surfaceContainerLow,
       child: Image.network(
-        thumbnailUrl(item.id),
+        thumbnailUrl!(item.id),
         headers: imageHeaders,
         fit: BoxFit.contain,
         errorBuilder: (BuildContext context, Object error, StackTrace? stack) => Container(

@@ -171,6 +171,7 @@ Future<String?> exportOne(SavedResource item, {String? baseDirOverride}) async {
 Future<BatchExportResult> exportBatch(
   List<SavedResource> items, {
   String? baseDirOverride,
+  Map<String, String>? relativeDirs,
 }) async {
   if (items.isEmpty) {
     return const BatchExportResult(exported: 0, total: 0);
@@ -192,7 +193,7 @@ Future<BatchExportResult> exportBatch(
         }
         await AndroidDirectory.saveIntoTree(
           treeUri: treeUri,
-          relativeDir: '',
+          relativeDir: relativeDirs?[item.id] ?? '',
           fileName: item.name,
           mime: item.mime,
           sourcePath: sourcePath,
@@ -223,7 +224,20 @@ Future<BatchExportResult> exportBatch(
         failed.add(item.name);
         continue;
       }
-      final String target = uniqueFilePath(dirPath, _sanitizeFileName(item.name));
+      final String rawRel = relativeDirs?[item.id] ?? '';
+      String destDir = dirPath;
+      if (rawRel.isNotEmpty) {
+        final List<String> segments = rawRel
+            .split('/')
+            .map(_sanitizeFileName)
+            .where((String s) => s.isNotEmpty)
+            .toList();
+        if (segments.isNotEmpty) {
+          destDir = '$dirPath${Platform.pathSeparator}${segments.join(Platform.pathSeparator)}';
+          await Directory(destDir).create(recursive: true);
+        }
+      }
+      final String target = uniqueFilePath(destDir, _sanitizeFileName(item.name));
       await File(sourcePath).copy(target);
       exported++;
     } on Object {

@@ -8,6 +8,47 @@ import 'providers.dart';
 /// 浏览视图：列表或网格（决策 54）。
 enum BrowserViewMode { list, grid }
 
+/// 浏览数据源：云端服务端或本地已保存。
+enum BrowserSource { cloud, local }
+
+/// 当前浏览的数据源。
+class BrowserSourceNotifier extends Notifier<BrowserSource> {
+  @override
+  BrowserSource build() => BrowserSource.cloud;
+
+  void select(BrowserSource next) {
+    if (state == next) return;
+    state = next;
+  }
+}
+
+final NotifierProvider<BrowserSourceNotifier, BrowserSource> browserSourceProvider =
+    NotifierProvider<BrowserSourceNotifier, BrowserSource>(BrowserSourceNotifier.new);
+
+/// 本地虚拟目录的当前路径与访问历史栈。
+class LocalCurrentPathNotifier extends Notifier<String> {
+  final List<String> _history = <String>[];
+
+  @override
+  String build() => '/';
+
+  void enter(String path) {
+    final String normalized = path.isEmpty ? '/' : path;
+    if (normalized == state) return;
+    _history.add(state);
+    state = normalized;
+  }
+
+  bool goBack() {
+    if (_history.isEmpty) return false;
+    state = _history.removeLast();
+    return true;
+  }
+}
+
+final NotifierProvider<LocalCurrentPathNotifier, String> localCurrentPathProvider =
+    NotifierProvider<LocalCurrentPathNotifier, String>(LocalCurrentPathNotifier.new);
+
 /// 排序方式：字段与升降序（决策 40）。
 class SortOption {
   const SortOption(this.field, this.order);
@@ -213,9 +254,11 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
     }
   }
 
-  /// 下拉刷新：重新从第一页加载。
+  /// 下拉刷新：重新从第一页加载；已有数据时保留列表，避免吞掉 RefreshIndicator 动画。
   Future<void> refresh() async {
-    state = const AsyncLoading<ResourceListState>();
+    if (!state.hasValue) {
+      state = const AsyncLoading<ResourceListState>();
+    }
     state = await AsyncValue.guard<ResourceListState>(build);
   }
 }

@@ -14,7 +14,9 @@ class LocalSavedNotifier extends AsyncNotifier<List<SavedResource>> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncValue<List<SavedResource>>.loading();
+    if (!state.hasValue) {
+      state = const AsyncValue<List<SavedResource>>.loading();
+    }
     state = await AsyncValue.guard(
       () => ref.read(localSavedServiceProvider).listSaved(),
     );

@@ -5,24 +5,32 @@ import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/browser_providers.dart';
-
 import '../services/local_saved_providers.dart';
+import '../services/local_saved_service.dart';
+import '../services/local_saved_tree.dart';
 
-/// 目录树：从根目录开始逐层展开，子目录按需加载（决策 51、53）。
+/// 按当前数据源返回指定目录下的子目录列表，供云端与本地共用同一套目录树组件。
+AsyncValue<List<Resource>> _watchChildren(WidgetRef ref, BrowserSource source, String path) {
+  if (source == BrowserSource.cloud) {
+    return ref.watch(directoryChildrenProvider(path));
+  }
+  return ref
+      .watch(localSavedProvider)
+      .whenData((List<SavedResource> items) => buildLocalChildDirs(items, path));
+}
+
+/// 侧边栏目录树：云端与本地共用同一套渲染代码，仅数据源环境不同（决策 51、53）。
 ///
-/// 「根目录」与「本地已保存」合并在同一位置分组中，点击右侧箭头展开切换。
+/// 「位置」分组默认收束为一行显示当前数据源，点击箭头展开切换另一源；
+/// 下方「文件夹」分组随数据源展示对应目录树。
 class DirectoryTree extends ConsumerStatefulWidget {
   const DirectoryTree({
     super.key,
     this.onSelected,
-    this.onOpenLocalSaved,
   });
 
-  /// 选中目录后的回调，移动端用来关闭抽屉。
+  /// 选中目录或切换数据源后的回调，移动端用来关闭抽屉。
   final VoidCallback? onSelected;
-
-  /// 点击「本地已保存」后的回调。
-  final VoidCallback? onOpenLocalSaved;
 
   @override
   ConsumerState<DirectoryTree> createState() => _DirectoryTreeState();
@@ -31,16 +39,66 @@ class DirectoryTree extends ConsumerStatefulWidget {
 class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
   bool _locationExpanded = false;
 
+  void _selectSource(BrowserSource target) {
+    final BrowserSource current = ref.read(browserSourceProvider);
+    setState(() => _locationExpanded = false);
+    if (current != target) {
+      ref.read(browserSourceProvider.notifier).select(target);
+    } else if (target == BrowserSource.cloud) {
+      ref.read(currentPathProvider.notifier).enter('/');
+    } else {
+      ref.read(localCurrentPathProvider.notifier).enter('/');
+    }
+    widget.onSelected?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final AsyncValue<List<Resource>> roots = ref.watch(directoryChildrenProvider('/'));
-    final String currentPath = ref.watch(currentPathProvider);
+    final BrowserSource source = ref.watch(browserSourceProvider);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
-    final bool rootSelected = currentPath == '/';
-    final int savedCount = widget.onOpenLocalSaved == null
-        ? 0
-        : (ref.watch(localSavedProvider).value?.length ?? 0);
+    final int savedCount = ref.watch(localSavedProvider).value?.length ?? 0;
+
+    final bool isCloud = source == BrowserSource.cloud;
+    final String cloudPath = ref.watch(currentPathProvider);
+    final String localPath = ref.watch(localCurrentPathProvider);
+    final bool atRoot = isCloud ? cloudPath == '/' : localPath == '/';
+
+    final Widget currentRow = _SidebarRow(
+      selected: atRoot,
+      indent: 10,
+      leading: Icon(
+        isCloud ? Icons.cloud_outlined : Icons.lock_outline_rounded,
+        size: 20,
+        color: isCloud
+            ? (atRoot ? scheme.primary : scheme.onSurfaceVariant)
+            : (atRoot ? scheme.primary : vault.archiveTint),
+      ),
+      label: isCloud ? '云端' : '本地',
+      count: !isCloud && savedCount > 0 ? savedCount : null,
+      trailing: _TreeChevron(
+        expanded: _locationExpanded,
+        label: _locationExpanded ? '收起位置菜单' : '切换位置',
+        selected: atRoot,
+        onTap: () => setState(() => _locationExpanded = !_locationExpanded),
+      ),
+      onTap: () => setState(() => _locationExpanded = !_locationExpanded),
+    );
+
+    final Widget alternateRow = _SidebarRow(
+      selected: false,
+      indent: 10,
+      leading: Icon(
+        isCloud ? Icons.lock_outline_rounded : Icons.cloud_outlined,
+        size: 19,
+        color: isCloud ? vault.archiveTint : scheme.onSurfaceVariant,
+      ),
+      label: isCloud ? '本地' : '云端',
+      count: isCloud && savedCount > 0 ? savedCount : null,
+      onTap: () => _selectSource(isCloud ? BrowserSource.local : BrowserSource.cloud),
+    );
+
+    final AsyncValue<List<Resource>> roots = _watchChildren(ref, source, '/');
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -57,44 +115,8 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
             ),
           ),
         ),
-        _SidebarRow(
-          selected: rootSelected,
-          leading: Icon(
-            Icons.home_rounded,
-            size: 20,
-            color: rootSelected ? scheme.primary : scheme.onSurfaceVariant,
-          ),
-          label: '根目录',
-          indent: 10,
-          trailing: widget.onOpenLocalSaved == null
-              ? null
-              : _ExpandChevron(
-                  expanded: _locationExpanded,
-                  label: _locationExpanded ? '收起位置菜单' : '展开位置菜单',
-                  selected: rootSelected,
-                  onTap: () => setState(() => _locationExpanded = !_locationExpanded),
-                ),
-          onTap: () {
-            ref.read(currentPathProvider.notifier).enter('/');
-            widget.onSelected?.call();
-          },
-        ),
-        if (_locationExpanded && widget.onOpenLocalSaved != null)
-          _SidebarRow(
-            selected: false,
-            indent: 26,
-            leading: Icon(
-              Icons.lock_outline_rounded,
-              size: 19,
-              color: vault.archiveTint,
-            ),
-            label: '本地已保存',
-            count: savedCount > 0 ? savedCount : null,
-            onTap: () {
-              widget.onSelected?.call();
-              widget.onOpenLocalSaved?.call();
-            },
-          ),
+        currentRow,
+        if (_locationExpanded) alternateRow,
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
@@ -110,12 +132,21 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
         ),
         ...roots.when(
           data: (List<Resource> dirs) => dirs
-              .map((Resource dir) => _DirectoryNode(directory: dir, depth: 0, onSelected: widget.onSelected))
+              .map(
+                (Resource dir) => _DirectoryNode(
+                  source: source,
+                  directory: dir,
+                  depth: 0,
+                  onSelected: widget.onSelected,
+                ),
+              )
               .toList(),
           loading: () => <Widget>[
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+              child: Center(
+                child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
             ),
           ],
           error: (Object error, StackTrace _) => <Widget>[
@@ -136,8 +167,12 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     onPressed: () {
-                      ref.invalidate(directoryChildrenProvider);
-                      ref.read(resourceListProvider.notifier).refresh();
+                      if (isCloud) {
+                        ref.invalidate(directoryChildrenProvider);
+                        ref.read(resourceListProvider.notifier).refresh();
+                      } else {
+                        ref.read(localSavedProvider.notifier).refresh();
+                      }
                     },
                     icon: const Icon(Icons.refresh_rounded, size: 15),
                     label: const Text('重试', style: TextStyle(fontSize: 12)),
@@ -153,8 +188,8 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
 }
 
 /// 统一的右侧 44×44dp 展开/折叠箭头按钮。
-class _ExpandChevron extends StatelessWidget {
-  const _ExpandChevron({
+class _TreeChevron extends StatelessWidget {
+  const _TreeChevron({
     required this.expanded,
     required this.label,
     required this.selected,
@@ -289,10 +324,16 @@ class _SidebarRow extends StatelessWidget {
   }
 }
 
-/// 目录树中的一层节点。
+/// 统一目录树节点（云端与本地共用，仅按 [source] 切换数据来源与路径状态）。
 class _DirectoryNode extends ConsumerStatefulWidget {
-  const _DirectoryNode({required this.directory, this.depth = 0, this.onSelected});
+  const _DirectoryNode({
+    required this.source,
+    required this.directory,
+    this.depth = 0,
+    this.onSelected,
+  });
 
+  final BrowserSource source;
   final Resource directory;
   final int depth;
   final VoidCallback? onSelected;
@@ -306,8 +347,11 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
 
   @override
   Widget build(BuildContext context) {
+    final bool isCloud = widget.source == BrowserSource.cloud;
     final String path = widget.directory.path;
-    final bool selected = ref.watch(currentPathProvider) == path;
+    final String activePath =
+        ref.watch(isCloud ? currentPathProvider : localCurrentPathProvider);
+    final bool selected = activePath == path;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
 
@@ -324,45 +368,18 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
           ),
           label: widget.directory.name,
           count: widget.directory.itemCount,
-          trailing: Semantics(
-            button: true,
+          trailing: _TreeChevron(
+            expanded: _expanded,
             label: _expanded ? '折叠 ${widget.directory.name}' : '展开 ${widget.directory.name}',
-            child: Tooltip(
-              message: _expanded ? '折叠' : '展开',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _expanded = !_expanded),
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Center(
-                    child: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: scheme.onSurface.withValues(alpha: _expanded ? 0.08 : 0.04),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: AnimatedRotation(
-                        turns: _expanded ? 0.25 : 0,
-                        duration: (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 20,
-                          color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            selected: selected,
+            onTap: () => setState(() => _expanded = !_expanded),
           ),
           onTap: () {
-            ref.read(currentPathProvider.notifier).enter(path);
+            if (isCloud) {
+              ref.read(currentPathProvider.notifier).enter(path);
+            } else {
+              ref.read(localCurrentPathProvider.notifier).enter(path);
+            }
             widget.onSelected?.call();
           },
         ),
@@ -372,7 +389,8 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
   }
 
   Widget _children() {
-    final AsyncValue<List<Resource>> children = ref.watch(directoryChildrenProvider(widget.directory.path));
+    final AsyncValue<List<Resource>> children =
+        _watchChildren(ref, widget.source, widget.directory.path);
 
     return children.when(
       data: (List<Resource> dirs) {
@@ -382,11 +400,14 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: dirs
-              .map((Resource dir) => _DirectoryNode(
-                    directory: dir,
-                    depth: widget.depth + 1,
-                    onSelected: widget.onSelected,
-                  ))
+              .map(
+                (Resource dir) => _DirectoryNode(
+                  source: widget.source,
+                  directory: dir,
+                  depth: widget.depth + 1,
+                  onSelected: widget.onSelected,
+                ),
+              )
               .toList(),
         );
       },

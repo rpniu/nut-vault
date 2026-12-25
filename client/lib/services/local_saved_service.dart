@@ -116,8 +116,17 @@ class LocalSavedService {
   }
 
   /// 批量导出选中的已保存资源到用户选择的目录（桌面）或授权目录树/下载目录（Android）。
-  Future<BatchExportResult> exportBatch(List<SavedResource> items) {
-    return platform.exportBatch(items, baseDirOverride: baseDirOverride);
+  ///
+  /// 可通过 [relativeDirs] 指定各资源 id 对应的相对子目录（以 `/` 分隔）以保留目录结构。
+  Future<BatchExportResult> exportBatch(
+    List<SavedResource> items, {
+    Map<String, String>? relativeDirs,
+  }) {
+    return platform.exportBatch(
+      items,
+      baseDirOverride: baseDirOverride,
+      relativeDirs: relativeDirs,
+    );
   }
 
   /// 删除指定的本地已保存资源及其索引记录。

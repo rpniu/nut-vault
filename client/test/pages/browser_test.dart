@@ -182,6 +182,15 @@ void main() {
     expect(sorts.last, 'size');
   });
 
+  testWidgets('浏览页无右下角上传按钮', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+
+    expect(find.byType(FloatingActionButton), findsNothing);
+  });
+
   testWidgets('双层返回回到上一次目录，根目录首次返回提示退出', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final ApiService api = buildBrowserApi(prefs, <String>[]);
@@ -239,8 +248,12 @@ void main() {
 
     expect(find.text('b.txt'), findsOneWidget);
     expect(find.text('a.txt'), findsNothing);
+    expect(find.text('已刷新'), findsOneWidget);
     // 50 来自当前目录列表刷新；打开抽屉后目录树会重新请求（limit 200）。
     expect(rootRequestLimits.where((int limit) => limit == 50), hasLength(1));
+
+    // 推进刷新提示定时器，避免测试结束时残留 pending timer。
+    await tester.pump(const Duration(seconds: 2));
 
     await tester.tap(find.byTooltip('目录'));
     // 目录树加载时有无限旋转的进度指示器，不能用 pumpAndSettle 等待。
@@ -248,5 +261,55 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(rootRequestLimits.where((int limit) => limit == 200), hasLength(1));
+  });
+
+  testWidgets('侧栏云端与本地收束成一行，可展开切换且设置按钮位于底部右侧', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+    await tester.tap(find.byTooltip('目录'));
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    final Finder drawer = find.byType(Drawer);
+    // 默认收束为一行显示「云端」，隐藏「本地」。
+    expect(find.descendant(of: drawer, matching: find.text('云端')), findsOneWidget);
+    expect(find.descendant(of: drawer, matching: find.text('本地')), findsNothing);
+    // 主页面 AppBar 标题仍保留「根目录」。
+    expect(find.widgetWithText(AppBar, '根目录'), findsOneWidget);
+
+    // 点击展开切换位置，显示与「云端」左对齐的「本地」。
+    await tester.tap(find.descendant(of: drawer, matching: find.text('云端')));
+    await tester.pump();
+    expect(find.descendant(of: drawer, matching: find.text('本地')), findsOneWidget);
+    expect(
+      (tester.getTopLeft(find.descendant(of: drawer, matching: find.byIcon(Icons.cloud_outlined))).dx -
+              tester.getTopLeft(find.descendant(of: drawer, matching: find.byIcon(Icons.lock_outline_rounded))).dx)
+          .abs(),
+      lessThan(2),
+    );
+
+    // 设置图标与底部登录/退出文字在同一行，且位于右侧。
+    final Finder settingsBtn = find.descendant(of: drawer, matching: find.byTooltip('设置'));
+    final Finder loginText = find.descendant(of: drawer, matching: find.text('前往登录'));
+    final double settingsCenterY = tester.getCenter(settingsBtn).dy;
+    final double loginCenterY = tester.getCenter(loginText).dy;
+    expect((settingsCenterY - loginCenterY).abs(), lessThan(4));
+    expect(tester.getCenter(settingsBtn).dx, greaterThan(tester.getCenter(loginText).dx));
+  });
+
+  testWidgets('长按文件夹可进入多选状态', (WidgetTester tester) async {
+    final Prefs prefs = await buildTestPrefs();
+    final ApiService api = buildBrowserApi(prefs, <String>[]);
+
+    await pumpBrowser(tester, api, prefs);
+    await tester.longPress(find.text('素材/'));
+    await tester.pump();
+
+    expect(find.text('已选 1 项'), findsOneWidget);
+    expect(find.byTooltip('批量下载'), findsOneWidget);
   });
 }

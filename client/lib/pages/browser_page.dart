@@ -18,6 +18,8 @@ import '../services/download_service.dart';
 import '../services/folder_transfer.dart';
 import '../services/local_directory.dart';
 import '../services/local_saved_providers.dart';
+import '../services/local_saved_service.dart';
+import '../services/local_saved_tree.dart';
 import '../services/providers.dart';
 import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
@@ -26,7 +28,6 @@ import '../widgets/glass_surface.dart';
 import '../widgets/resource_views.dart';
 import '../widgets/tip_popup.dart';
 import '../widgets/upload_panel.dart';
-import 'local_saved_page.dart';
 import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
@@ -64,6 +65,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   /// 滚动接近底部时加载下一页（决策 40）。
   void _maybeLoadMore() {
+    if (ref.read(browserSourceProvider) != BrowserSource.cloud) return;
     if (!_scroll.hasClients) return;
     final ScrollPosition position = _scroll.position;
     if (position.pixels >= position.maxScrollExtent - 320) {
@@ -73,10 +75,18 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   void _openDir(Resource dir) {
     if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
-    ref.read(currentPathProvider.notifier).enter(dir.path);
+    if (ref.read(browserSourceProvider) == BrowserSource.local) {
+      ref.read(localCurrentPathProvider.notifier).enter(dir.path);
+    } else {
+      ref.read(currentPathProvider.notifier).enter(dir.path);
+    }
   }
 
   void _openFile(Resource file) {
+    if (ref.read(browserSourceProvider) == BrowserSource.local) {
+      _openLocalFileMenu(file);
+      return;
+    }
     final ResourceListState? data = ref.read(resourceListProvider).value;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -88,9 +98,97 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
+  /// 本地文件点击菜单：支持导出另存为或删除本地副本。
+  Future<void> _openLocalFileMenu(Resource file) async {
+    final List<SavedResource> savedItems =
+        ref.read(localSavedProvider).value ?? const <SavedResource>[];
+    final int idx = savedItems.indexWhere((SavedResource e) => e.id == file.id);
+    if (idx < 0) return;
+    final SavedResource saved = savedItems[idx];
+
+    final String? action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  saved.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('另存为 / 导出'),
+              onTap: () => Navigator.of(context).pop('export'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
+              title: Text(
+                '删除本地副本',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              onTap: () => Navigator.of(context).pop('delete'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+
+    if (action == 'export') {
+      try {
+        final String? destination = await ref.read(localSavedServiceProvider).exportOne(saved);
+        if (!mounted || destination == null) return;
+        _notify('已另存为到 $destination');
+      } on Object catch (err) {
+        if (mounted) _notify('导出失败：$err');
+      }
+      return;
+    }
+
+    if (action == 'delete') {
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('删除本地副本'),
+          content: Text('确定删除「${saved.name}」的本地副本？这不会影响服务端原文件。'),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      try {
+        await ref.read(localSavedProvider.notifier).deleteIds(<String>[saved.id]);
+        if (mounted) _notify('已删除本地副本');
+      } on Object catch (err) {
+        if (mounted) _notify('删除失败：$err');
+      }
+    }
+  }
+
   void _goUp() {
     if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
-    ref.read(currentPathProvider.notifier).goBack();
+    if (ref.read(browserSourceProvider) == BrowserSource.local) {
+      ref.read(localCurrentPathProvider.notifier).goBack();
+    } else {
+      ref.read(currentPathProvider.notifier).goBack();
+    }
   }
 
   /// 双层返回机制：多选时先取消选中，抽屉打开时先关抽屉，否则回退到上一个访问目录，根目录双击退出。
@@ -104,7 +202,11 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       scaffoldState.closeDrawer();
       return;
     }
-    if (ref.read(currentPathProvider.notifier).goBack()) {
+    final bool isLocal = ref.read(browserSourceProvider) == BrowserSource.local;
+    final bool movedBack = isLocal
+        ? ref.read(localCurrentPathProvider.notifier).goBack()
+        : ref.read(currentPathProvider.notifier).goBack();
+    if (movedBack) {
       return;
     }
     final DateTime now = DateTime.now();
@@ -116,11 +218,34 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     unawaited(exitToBackground());
   }
 
-  /// 顶栏按钮与下拉手势共用同一入口，确保目录内容和目录树同步更新。
-  Future<void> _refresh() async {
+  /// 顶栏快捷键与下拉手势共用同一入口，确保目录内容和目录树同步更新。
+  Future<void> _refresh({bool showFeedback = false}) async {
     if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
+    if (ref.read(browserSourceProvider) == BrowserSource.local) {
+      await ref.read(localSavedProvider.notifier).refresh();
+      if (!mounted || !showFeedback) return;
+      final AsyncValue<List<SavedResource>> next = ref.read(localSavedProvider);
+      if (next.hasError) {
+        showTipPopup(context, '刷新失败：${next.error}', isError: true);
+        return;
+      }
+      showTipPopup(context, '已刷新', duration: const Duration(milliseconds: 1600));
+      return;
+    }
+
     ref.invalidate(directoryChildrenProvider);
     await ref.read(resourceListProvider.notifier).refresh();
+    if (!mounted || !showFeedback) return;
+
+    final AsyncValue<ResourceListState> next = ref.read(resourceListProvider);
+    if (next.hasError) {
+      final Object error = next.error!;
+      if (error is AuthExpiredException) return;
+      final String message = error is ApiException ? error.message : '$error';
+      showTipPopup(context, '刷新失败：$message', isError: true);
+      return;
+    }
+    showTipPopup(context, '已刷新', duration: const Duration(milliseconds: 1600));
   }
 
   /// 选择一批文件加入上传队列，目标为当前所在目录。
@@ -205,10 +330,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   void _toggleSelect(Resource item) {
-    if (item.isDir) {
-      _notify('暂不支持批量下载文件夹，请进入目录选择文件');
-      return;
-    }
     setState(() {
       if (_selectedIds.contains(item.id)) {
         _selectedIds.remove(item.id);
@@ -219,16 +340,15 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   void _toggleSelectAll(List<Resource> items) {
-    final List<Resource> files = items.where((Resource e) => e.isFile).toList();
-    if (files.isEmpty) return;
+    if (items.isEmpty) return;
     setState(() {
-      final bool allSelected = files.every((Resource e) => _selectedIds.contains(e.id));
+      final bool allSelected = items.every((Resource e) => _selectedIds.contains(e.id));
       if (allSelected) {
         _selectedIds.clear();
       } else {
         _selectedIds
           ..clear()
-          ..addAll(files.map((Resource e) => e.id));
+          ..addAll(items.map((Resource e) => e.id));
       }
     });
   }
@@ -236,41 +356,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   void _clearSelection() {
     if (_selectedIds.isEmpty) return;
     setState(() => _selectedIds.clear());
-  }
-
-  /// 打开上传方式选择菜单（支持目录上传时弹出底部面板，否则直接选文件）。
-  Future<void> _openUploadMenu() async {
-    if (!supportsDirectoryTransfer) {
-      await _pickAndUpload();
-      return;
-    }
-    final String? action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (BuildContext context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ListTile(
-              leading: const Icon(Icons.upload_file_rounded),
-              title: const Text('上传文件'),
-              onTap: () => Navigator.of(context).pop('file'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_folder_upload_rounded),
-              title: const Text('上传文件夹'),
-              onTap: () => Navigator.of(context).pop('folder'),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (action == 'file') {
-      await _pickAndUpload();
-    } else if (action == 'folder') {
-      await _pickFolderAndUpload();
-    }
   }
 
   /// 选择批量下载的保存位置（应用私有目录或指定外部目录）。
@@ -301,12 +386,12 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  /// 批量下载已选中的文件。
+  /// 批量下载已选中的文件与文件夹（文件夹递归展开，写入指定目录时保留子目录结构）。
   Future<void> _batchDownload(List<Resource> items) async {
     if (_batchDownloading) return;
-    final List<Resource> targets =
-        items.where((Resource e) => e.isFile && _selectedIds.contains(e.id)).toList();
-    if (targets.isEmpty) return;
+    final List<Resource> selected =
+        items.where((Resource e) => _selectedIds.contains(e.id)).toList();
+    if (selected.isEmpty) return;
 
     final ApiService api = ref.read(apiServiceProvider);
     final DownloadService service = DownloadService(api);
@@ -329,10 +414,13 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       if (directory == null || !mounted) return;
     }
 
+    final bool hasDir = selected.any((Resource e) => e.isDir);
     final CancelToken token = CancelToken();
     final ValueNotifier<_BatchDownloadProgress> progress =
         ValueNotifier<_BatchDownloadProgress>(
-      _BatchDownloadProgress(done: 0, total: targets.length, name: targets.first.name),
+      hasDir
+          ? const _BatchDownloadProgress(done: 0, total: 0, name: '正在统计待下载文件…')
+          : _BatchDownloadProgress(done: 0, total: selected.length, name: selected.first.name),
     );
     setState(() => _batchDownloading = true);
     unawaited(
@@ -346,24 +434,72 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       ),
     );
 
-    int done = 0;
-    int savedPrivateCount = 0;
+    final List<RemoteFile> files = <RemoteFile>[];
     final List<String> failed = <String>[];
     bool canceled = false;
 
-    for (final Resource resource in targets) {
+    for (final Resource item in selected) {
       if (token.isCancelled) {
         canceled = true;
         break;
       }
-      progress.value = _BatchDownloadProgress(done: done, total: targets.length, name: resource.name);
+      if (item.isFile) {
+        files.add(RemoteFile(item, ''));
+        continue;
+      }
+      progress.value = _BatchDownloadProgress(done: 0, total: 0, name: '正在扫描 ${item.name}/');
+      try {
+        files.addAll(await collectRemoteFiles(api, item));
+      } on AuthExpiredException {
+        if (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+          Navigator.of(context).pop();
+        }
+        progress.dispose();
+        if (mounted) {
+          setState(() => _batchDownloading = false);
+          ref.read(authProvider.notifier).expired();
+        }
+        return;
+      } on Object {
+        failed.add('${item.name}/');
+      }
+    }
+
+    if (!canceled && files.isEmpty) {
+      if (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        Navigator.of(context).pop();
+      }
+      progress.dispose();
+      if (!mounted) return;
+      setState(() {
+        _batchDownloading = false;
+        _selectedIds.clear();
+      });
+      _notify(
+        failed.isNotEmpty
+            ? '文件夹读取失败：${failed.join('、')}'
+            : '所选文件夹内没有可下载的文件',
+      );
+      return;
+    }
+
+    int done = 0;
+    int savedPrivateCount = 0;
+
+    for (final RemoteFile entry in files) {
+      if (token.isCancelled) {
+        canceled = true;
+        break;
+      }
+      final Resource resource = entry.resource;
+      progress.value = _BatchDownloadProgress(done: done, total: files.length, name: resource.name);
       try {
         if (directory != null) {
           await directory.saveFile(
             dio: api.dio,
             url: api.fileUrl(resource.id),
             fileName: resource.name,
-            relativeDir: '',
+            relativeDir: entry.relativeDir,
             mime: mimeOf(resource.name),
             cancelToken: token,
           );
@@ -404,13 +540,98 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     });
 
     if (canceled) {
-      _notify('已取消，已下载 $done/${targets.length} 个文件');
+      _notify('已取消，已下载 $done/${files.length} 个文件');
     } else if (failed.isNotEmpty) {
-      _notify('下载完成 $done/${targets.length} 个，失败 ${failed.length} 个：${failed.join('、')}');
+      _notify('下载完成 $done/${files.length} 个，失败 ${failed.length} 个：${failed.join('、')}');
     } else if (directory != null) {
       _notify('已下载 $done 个文件到 ${directory.label}');
     } else {
       _notify('已下载 $done 个文件到「本地已保存」');
+    }
+  }
+
+  /// 批量导出选中的本地文件与文件夹（保留子目录结构）。
+  Future<void> _batchExportLocal(List<Resource> items) async {
+    if (_batchDownloading) return;
+    final List<Resource> selected =
+        items.where((Resource e) => _selectedIds.contains(e.id)).toList();
+    if (selected.isEmpty) return;
+
+    final List<SavedResource> allSaved =
+        ref.read(localSavedProvider).value ?? const <SavedResource>[];
+    final ({List<SavedResource> files, Map<String, String> relativeDirs}) expanded =
+        expandLocalSelection(allSaved, selected);
+    if (expanded.files.isEmpty) {
+      _notify('所选文件夹内没有可导出的文件');
+      return;
+    }
+
+    setState(() => _batchDownloading = true);
+    try {
+      final BatchExportResult result = await ref.read(localSavedServiceProvider).exportBatch(
+            expanded.files,
+            relativeDirs: expanded.relativeDirs,
+          );
+      if (!mounted || result.canceled) return;
+      setState(() => _selectedIds.clear());
+      if (result.failed.isNotEmpty) {
+        _notify('已导出 ${result.exported}/${result.total} 个，失败：${result.failed.join('、')}');
+      } else {
+        _notify('已导出 ${result.exported} 个文件到 ${result.destination ?? '所选目录'}');
+      }
+    } on Object catch (err) {
+      if (mounted) _notify('批量导出失败：$err');
+    } finally {
+      if (mounted) setState(() => _batchDownloading = false);
+    }
+  }
+
+  /// 批量删除选中的本地文件与文件夹（递归删除文件夹内的本地副本）。
+  Future<void> _batchDeleteLocal(List<Resource> items) async {
+    if (_batchDownloading) return;
+    final List<Resource> selected =
+        items.where((Resource e) => _selectedIds.contains(e.id)).toList();
+    if (selected.isEmpty) return;
+
+    final List<SavedResource> allSaved =
+        ref.read(localSavedProvider).value ?? const <SavedResource>[];
+    final ({List<SavedResource> files, Map<String, String> relativeDirs}) expanded =
+        expandLocalSelection(allSaved, selected);
+    if (expanded.files.isEmpty) {
+      setState(() => _selectedIds.clear());
+      return;
+    }
+
+    final int count = expanded.files.length;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('删除本地副本'),
+        content: Text('确定删除选中的 $count 个本地已保存文件？这不会影响服务端原文件。'),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _batchDownloading = true);
+    try {
+      await ref
+          .read(localSavedProvider.notifier)
+          .deleteIds(expanded.files.map((SavedResource e) => e.id).toList());
+      if (!mounted) return;
+      setState(() => _selectedIds.clear());
+      _notify('已删除 $count 个本地副本');
+    } on Object catch (err) {
+      if (mounted) _notify('删除失败：$err');
+    } finally {
+      if (mounted) setState(() => _batchDownloading = false);
     }
   }
 
@@ -426,12 +647,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  void _openLocalSaved() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const LocalSavedPage()),
-    );
-  }
-
   void _notify(String message) {
     if (!mounted) return;
     showTipPopup(context, message);
@@ -439,9 +654,22 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   @override
   Widget build(BuildContext context) {
-    final String path = ref.watch(currentPathProvider);
+    final BrowserSource source = ref.watch(browserSourceProvider);
+    final bool isLocal = source == BrowserSource.local;
+    final String cloudPath = ref.watch(currentPathProvider);
+    final String localPath = ref.watch(localCurrentPathProvider);
+    final String activePath = isLocal ? localPath : cloudPath;
+    final SortOption sort = ref.watch(sortProvider);
     final int runningUploads =
         ref.watch(uploadQueueProvider).where((UploadTask task) => !task.state.isTerminal).length;
+
+    // 切换数据源时自动清空多选并回到顶部。
+    ref.listen<BrowserSource>(browserSourceProvider, (BrowserSource? previous, BrowserSource next) {
+      if (previous != next) {
+        if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
+    });
 
     // 仅在已登录态下因令牌过期回到登录页；访客态保留当前页并由错误视图提示登录。
     ref.listen<AsyncValue<ResourceListState>>(
@@ -456,12 +684,14 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
 
     final Map<ShortcutActivator, VoidCallback> shortcuts = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.keyF, control: true): _openSearch,
-      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+      if (!isLocal) ...<ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+      },
       const SingleActivator(LogicalKeyboardKey.f5): _refresh,
       const SingleActivator(LogicalKeyboardKey.keyR, control: true): _refresh,
       const SingleActivator(LogicalKeyboardKey.keyR, meta: true): _refresh,
-      if (path != '/') ...<ShortcutActivator, VoidCallback>{
+      if (activePath != '/') ...<ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): _goUp,
         const SingleActivator(LogicalKeyboardKey.arrowUp, meta: true): _goUp,
       },
@@ -470,12 +700,19 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool signedIn = ref.watch(authProvider).status == AuthStatus.signedIn;
     final bool selecting = _selectedIds.isNotEmpty;
-    final List<Resource> currentItems =
-        ref.watch(resourceListProvider).value?.items ?? const <Resource>[];
-    final List<Resource> currentFiles =
-        currentItems.where((Resource e) => e.isFile).toList();
-    final bool allSelected = currentFiles.isNotEmpty &&
-        currentFiles.every((Resource e) => _selectedIds.contains(e.id));
+    final List<Resource> currentItems = isLocal
+        ? listLocalDirectoryItems(
+            ref.watch(localSavedProvider).value ?? const <SavedResource>[],
+            localPath,
+            sort,
+          )
+        : (ref.watch(resourceListProvider).value?.items ?? const <Resource>[]);
+    final bool allSelected = currentItems.isNotEmpty &&
+        currentItems.every((Resource e) => _selectedIds.contains(e.id));
+
+    final String titleText = isLocal
+        ? (localPath == '/' ? '本地' : pathLabel(localPath))
+        : pathLabel(cloudPath);
 
     final Widget scaffold = Scaffold(
       key: _scaffoldKey,
@@ -501,12 +738,26 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                   onPressed: _batchDownloading ? null : () => _toggleSelectAll(currentItems),
                   child: Text(allSelected ? '取消全选' : '全选'),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.download_rounded),
-                  tooltip: '批量下载',
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: _batchDownloading ? null : () => _batchDownload(currentItems),
-                ),
+                if (isLocal) ...<Widget>[
+                  IconButton(
+                    icon: const Icon(Icons.download_rounded),
+                    tooltip: '导出',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: _batchDownloading ? null : () => _batchExportLocal(currentItems),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
+                    tooltip: '删除',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: _batchDownloading ? null : () => _batchDeleteLocal(currentItems),
+                  ),
+                ] else
+                  IconButton(
+                    icon: const Icon(Icons.download_rounded),
+                    tooltip: '批量下载',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: _batchDownloading ? null : () => _batchDownload(currentItems),
+                  ),
               ],
             )
           : AppBar(
@@ -519,16 +770,17 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => _scaffoldKey.currentState?.openDrawer(),
               ),
-              title: Text(pathLabel(path)),
+              title: Text(titleText),
               actions: <Widget>[
-                IconButton(
-                  icon: const Icon(Icons.search_rounded),
-                  tooltip: '搜索',
-                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                  onPressed: _openSearch,
-                ),
-                if (runningUploads > 0) _uploadQueueButton(runningUploads),
-                _moreMenu(compact: true),
+                if (!isLocal)
+                  IconButton(
+                    icon: const Icon(Icons.search_rounded),
+                    tooltip: '搜索',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: _openSearch,
+                  ),
+                if (!isLocal && runningUploads > 0) _uploadQueueButton(runningUploads),
+                _moreMenu(signedIn: signedIn && !isLocal),
               ],
             ),
       drawer: _drawer(),
@@ -549,15 +801,17 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           }
         },
         onHorizontalDragCancel: () => _horizontalDragDx = 0,
-        child: _content(wide: false, topPadding: 10),
+        child: _content(
+          async: isLocal
+              ? ref.watch(localSavedProvider).whenData((List<SavedResource> savedItems) {
+                  final List<Resource> items = listLocalDirectoryItems(savedItems, localPath, sort);
+                  return ResourceListState(items: items, hasMore: false, total: items.length);
+                })
+              : ref.watch(resourceListProvider),
+          isLocal: isLocal,
+          topPadding: 10,
+        ),
       ),
-      floatingActionButton: signedIn && !selecting
-          ? FloatingActionButton(
-              tooltip: '上传',
-              onPressed: _openUploadMenu,
-              child: const Icon(Icons.upload_rounded),
-            )
-          : null,
     );
 
     return PopScope(
@@ -585,13 +839,14 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  /// 收纳低频操作至“更多”菜单，保持顶栏克制清爽。
-  Widget _moreMenu({required bool compact}) {
+  /// 收纳上传、视图、排序与设置至“更多”菜单，保持页面清爽无悬浮按钮遮挡。
+  Widget _moreMenu({required bool signedIn}) {
     return PopupMenuButton<String>(
       tooltip: '更多操作',
       icon: const Icon(Icons.more_horiz_rounded, size: 20),
       position: PopupMenuPosition.under,
       offset: const Offset(0, 4),
+      constraints: const BoxConstraints(minWidth: 188),
       onSelected: (String value) {
         switch (value) {
           case 'upload':
@@ -617,48 +872,67 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             break;
         }
       },
-      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-        if (compact) ...<PopupMenuEntry<String>>[
-          const PopupMenuItem<String>(
-            value: 'upload',
-            child: _MenuEntry(icon: Icons.upload_file_rounded, label: '上传文件'),
-          ),
+      itemBuilder: (BuildContext context) {
+        final BrowserViewMode viewMode = ref.read(viewModeProvider);
+        final SortOption sort = ref.read(sortProvider);
+        final IconData orderIcon =
+            sort.ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded;
+
+        return <PopupMenuEntry<String>>[
+          if (signedIn) ...<PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(
+              value: 'upload',
+              child: _MenuEntry(icon: Icons.upload_file_rounded, label: '上传文件'),
+            ),
+            if (supportsDirectoryTransfer)
+              const PopupMenuItem<String>(
+                value: 'upload_folder',
+                child: _MenuEntry(icon: Icons.drive_folder_upload_rounded, label: '上传文件夹'),
+              ),
+            const PopupMenuDivider(height: 9),
+          ],
           PopupMenuItem<String>(
             value: 'toggle_view',
             child: _MenuEntry(
-              icon: ref.read(viewModeProvider) == BrowserViewMode.list ? Icons.grid_view : Icons.view_list,
-              label: ref.read(viewModeProvider) == BrowserViewMode.list ? '网格视图' : '列表视图',
+              icon: viewMode == BrowserViewMode.list ? Icons.grid_view_rounded : Icons.view_list_rounded,
+              label: viewMode == BrowserViewMode.list ? '网格视图' : '列表视图',
             ),
           ),
-          const PopupMenuDivider(),
-          const PopupMenuItem<String>(
+          const PopupMenuDivider(height: 9),
+          PopupMenuItem<String>(
             value: 'sort_name',
-            child: _MenuEntry(icon: Icons.sort_by_alpha_rounded, label: '按名称排序'),
+            child: _MenuEntry(
+              icon: Icons.sort_by_alpha_rounded,
+              label: '按名称排序',
+              selected: sort.field == 'name',
+              trailingIcon: sort.field == 'name' ? orderIcon : null,
+            ),
           ),
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'sort_modified',
-            child: _MenuEntry(icon: Icons.schedule_rounded, label: '按修改时间排序'),
+            child: _MenuEntry(
+              icon: Icons.schedule_rounded,
+              label: '按修改时间排序',
+              selected: sort.field == 'modified',
+              trailingIcon: sort.field == 'modified' ? orderIcon : null,
+            ),
           ),
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'sort_size',
-            child: _MenuEntry(icon: Icons.data_usage_rounded, label: '按大小排序'),
+            child: _MenuEntry(
+              icon: Icons.data_usage_rounded,
+              label: '按大小排序',
+              selected: sort.field == 'size',
+              trailingIcon: sort.field == 'size' ? orderIcon : null,
+            ),
           ),
-        ],
-        if (supportsDirectoryTransfer) ...<PopupMenuEntry<String>>[
-          if (compact) const PopupMenuDivider(),
-          const PopupMenuItem<String>(
-            value: 'upload_folder',
-            child: _MenuEntry(icon: Icons.drive_folder_upload_rounded, label: '上传文件夹'),
-          ),
-        ],
-        if (compact) ...<PopupMenuEntry<String>>[
-          const PopupMenuDivider(),
+          const PopupMenuDivider(height: 9),
           const PopupMenuItem<String>(
             value: 'settings',
             child: _MenuEntry(icon: Icons.settings_outlined, label: '设置'),
           ),
-        ],
-      ],
+        ];
+      },
     );
   }
 
@@ -682,57 +956,78 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             ListTile(
               title: Text('NutVault', style: Theme.of(context).textTheme.titleMedium),
               subtitle: Text(widget.user?.username ?? '未登录（访客）'),
-              trailing: IconButton(
-                icon: const Icon(Icons.settings_outlined),
-                tooltip: '设置',
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  _openSettings();
-                },
-              ),
             ),
             Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
             Expanded(
               child: DirectoryTree(
                 onSelected: () => Navigator.of(context).pop(),
-                onOpenLocalSaved: _openLocalSaved,
               ),
             ),
             Divider(height: 0.5, thickness: 0.5, color: scheme.outlineVariant),
-            if (ref.watch(authProvider).status == AuthStatus.signedIn)
-              ListTile(
-                leading: Icon(Icons.logout_rounded, color: scheme.error),
-                title: Text('退出登录', style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
-                onTap: () async {
-                  Navigator.of(context).pop();
-                  await ref.read(authProvider.notifier).signOut();
-                },
-              )
-            else
-              ListTile(
-                leading: Icon(Icons.login_rounded, color: scheme.primary),
-                title: Text('前往登录', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w500)),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  ref.read(authProvider.notifier).showLogin();
-                },
-              ),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: ref.watch(authProvider).status == AuthStatus.signedIn
+                      ? ListTile(
+                          leading: Icon(Icons.logout_rounded, color: scheme.error),
+                          title: Text(
+                            '退出登录',
+                            style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500),
+                          ),
+                          onTap: () async {
+                            Navigator.of(context).pop();
+                            await ref.read(authProvider.notifier).signOut();
+                          },
+                        )
+                      : ListTile(
+                          leading: Icon(Icons.login_rounded, color: scheme.primary),
+                          title: Text(
+                            '前往登录',
+                            style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w500),
+                          ),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            ref.read(authProvider.notifier).showLogin();
+                          },
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: IconButton(
+                    icon: const Icon(Icons.settings_outlined),
+                    tooltip: '设置',
+                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      _openSettings();
+                    },
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _content({required bool wide, required double topPadding}) {
-    final AsyncValue<ResourceListState> async = ref.watch(resourceListProvider);
-
+  Widget _content({
+    required AsyncValue<ResourceListState> async,
+    required bool isLocal,
+    required double topPadding,
+  }) {
     return RefreshIndicator(
       edgeOffset: topPadding,
-      onRefresh: _refresh,
+      onRefresh: () => _refresh(showFeedback: true),
       child: async.when(
+        skipLoadingOnRefresh: true,
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace _) => _errorView(error, topPadding: topPadding),
-        data: (ResourceListState data) => _listView(data, topPadding: topPadding),
+        data: (ResourceListState data) => _listView(
+          data,
+          topPadding: topPadding,
+          isLocal: isLocal,
+        ),
       ),
     );
   }
@@ -743,6 +1038,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(24, topPadding + 16, 24, 24),
       children: <Widget>[
         const SizedBox(height: 80),
@@ -773,34 +1069,39 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
   }
 
-  Widget _listView(ResourceListState data, {required double topPadding}) {
+  Widget _listView(
+    ResourceListState data, {
+    required double topPadding,
+    bool isLocal = false,
+  }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     if (data.items.isEmpty) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(24, topPadding + 16, 24, 24),
         children: <Widget>[
           const SizedBox(height: 90),
           Center(
             child: SquircleIconBadge(
-              icon: Icons.folder_open_rounded,
-              color: scheme.primary,
+              icon: isLocal ? Icons.lock_outline_rounded : Icons.folder_open_rounded,
+              color: isLocal ? context.vaultColors.archiveTint : scheme.primary,
               size: 68,
               iconSize: 34,
             ),
           ),
           const SizedBox(height: 16),
           Text(
-            '该目录为空',
+            isLocal ? '暂无本地文件' : '该目录为空',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface),
           ),
           const SizedBox(height: 6),
           Text(
-            '当前目录还没有文件或子文件夹',
+            isLocal ? '在云端保存或下载的资源会按目录结构展示在这里' : '当前目录还没有文件或子文件夹',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
           ),
-          if (ref.watch(authProvider).status == AuthStatus.signedIn) ...<Widget>[
+          if (!isLocal && ref.watch(authProvider).status == AuthStatus.signedIn) ...<Widget>[
             const SizedBox(height: 20),
             Center(
               child: FilledButton.tonalIcon(
@@ -824,8 +1125,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
               ? ResourceListView(
                   items: data.items,
                   controller: _scroll,
-                  thumbnailUrl: api.thumbnailUrl,
-                  imageHeaders: headers,
+                  thumbnailUrl: isLocal ? null : api.thumbnailUrl,
+                  imageHeaders: isLocal ? const <String, String>{} : headers,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
                   selectedIds: _selectedIds,
@@ -836,8 +1137,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
               : ResourceGridView(
                   items: data.items,
                   controller: _scroll,
-                  thumbnailUrl: api.thumbnailUrl,
-                  imageHeaders: headers,
+                  thumbnailUrl: isLocal ? null : api.thumbnailUrl,
+                  imageHeaders: isLocal ? const <String, String>{} : headers,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
                   selectedIds: _selectedIds,
@@ -875,18 +1176,36 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 }
 
 class _MenuEntry extends StatelessWidget {
-  const _MenuEntry({required this.icon, required this.label});
+  const _MenuEntry({
+    required this.icon,
+    required this.label,
+    this.selected = false,
+    this.trailingIcon,
+  });
 
   final IconData icon;
   final String label;
+  final bool selected;
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color iconColor = selected ? scheme.primary : scheme.onSurfaceVariant;
+    final TextStyle labelStyle = TextStyle(
+      color: selected ? scheme.primary : scheme.onSurface,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+    );
+
     return Row(
       children: <Widget>[
-        Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        Icon(icon, size: 18, color: iconColor),
         const SizedBox(width: 10),
-        Text(label),
+        Expanded(child: Text(label, style: labelStyle)),
+        if (trailingIcon != null) ...<Widget>[
+          const SizedBox(width: 8),
+          Icon(trailingIcon, size: 15, color: scheme.primary),
+        ],
       ],
     );
   }
@@ -931,7 +1250,7 @@ class _BatchDownloadDialog extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                '${value.done} / ${value.total} 个文件',
+                value.total <= 0 ? '正在准备下载…' : '${value.done} / ${value.total} 个文件',
                 style: const TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w500,
