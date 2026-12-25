@@ -206,6 +206,10 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(find.text('再按一次返回退出应用'), findsOneWidget);
+
+    // 推进 showTipPopup 的自动消失定时器，避免测试结束时残留 pending timer。
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('再按一次返回退出应用'), findsNothing);
   });
 
   testWidgets('下拉刷新重新加载当前目录与目录树', (WidgetTester tester) async {

@@ -24,6 +24,7 @@ import '../services/upload_service.dart';
 import '../widgets/directory_tree.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/resource_views.dart';
+import '../widgets/tip_popup.dart';
 import '../widgets/upload_panel.dart';
 import 'local_saved_page.dart';
 import 'preview_page.dart';
@@ -109,14 +110,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     final DateTime now = DateTime.now();
     if (_lastBackAt == null || now.difference(_lastBackAt!) > const Duration(seconds: 2)) {
       _lastBackAt = now;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('再按一次返回退出应用'),
-            duration: Duration(seconds: 2),
-          ),
-        );
+      showTipPopup(context, '再按一次返回退出应用', duration: const Duration(seconds: 2));
       return;
     }
     unawaited(exitToBackground());
@@ -149,9 +143,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     );
 
     if (resolved.skipped.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已跳过无法读取大小或为空的文件：${resolved.skipped.join('、')}')),
-      );
+      showTipPopup(context, '已跳过无法读取大小或为空的文件：${resolved.skipped.join('、')}');
     }
     if (resolved.files.isEmpty) return;
 
@@ -442,9 +434,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   void _notify(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
-    );
+    showTipPopup(context, message);
   }
 
   @override
@@ -690,19 +680,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         child: Column(
           children: <Widget>[
             ListTile(
-              leading: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
-                  ),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.inventory_2_rounded, size: 19, color: Colors.white),
-              ),
               title: Text('NutVault', style: Theme.of(context).textTheme.titleMedium),
               subtitle: Text(widget.user?.username ?? '未登录（访客）'),
               trailing: IconButton(

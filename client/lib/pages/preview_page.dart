@@ -17,6 +17,7 @@ import '../widgets/preview/image_preview.dart';
 import '../widgets/preview/pdf_preview.dart';
 import '../widgets/preview/text_preview.dart';
 import '../widgets/preview/video_preview.dart';
+import '../widgets/tip_popup.dart';
 
 /// 预览页：在当前列表内左右切换，顶部采用悬浮 Liquid Glass 控制栏（决策 62、63）。
 class PreviewPage extends ConsumerStatefulWidget {
@@ -239,9 +240,8 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   }
 
   void _notify(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
-    );
+    if (!mounted) return;
+    showTipPopup(context, message);
   }
 
   @override

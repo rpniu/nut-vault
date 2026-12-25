@@ -468,17 +468,6 @@ tbody tr:hover {
   word-break: break-all;
 }
 
-/* 通用品牌 squircle 徽章 */
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background: linear-gradient(135deg, #2b8bff 0%, #005ec9 100%);
-  color: #fff;
-  box-shadow: 0 6px 18px rgba(0, 104, 224, 0.28);
-}
-
 /* 通用环境光认证页容器 */
 .auth-page {
   display: flex;

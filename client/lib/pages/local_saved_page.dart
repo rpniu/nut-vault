@@ -6,6 +6,7 @@ import '../format/display.dart';
 import '../services/local_saved_providers.dart';
 import '../services/local_saved_service.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/tip_popup.dart';
 
 /// 本地已保存资源管理页：展示应用私有目录中的文件，支持多选、批量另存为/导出与删除。
 class LocalSavedPage extends ConsumerStatefulWidget {
@@ -131,9 +132,8 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
   }
 
   void _notify(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
-    );
+    if (!mounted) return;
+    showTipPopup(context, message);
   }
 
   IconData _iconForKind(String kind) {

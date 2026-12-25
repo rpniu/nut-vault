@@ -10,7 +10,7 @@ import '../services/api_service.dart';
 import '../services/app_lifecycle.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
-import '../widgets/glass_surface.dart';
+import '../widgets/center_tip.dart';
 
 /// 登录页：服务端地址、用户名与密码（决策 61）。
 ///
@@ -38,9 +38,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   bool _testing = false;
   bool _obscurePassword = true;
 
-  // 连接测试结果浮窗状态与自动消失定时器。
+  // 连接测试结果居中提示状态与自动消失定时器。
   String? _toastMessage;
-  bool _toastSuccess = false;
+  CenterTipType _toastType = CenterTipType.info;
   Timer? _toastTimer;
 
   // 双击返回退出计时。
@@ -77,11 +77,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
   }
 
-  void _showToast(String message, {required bool success}) {
+  void _showToast(String message, {required CenterTipType type}) {
     _toastTimer?.cancel();
     setState(() {
       _toastMessage = message;
-      _toastSuccess = success;
+      _toastType = type;
     });
     _toastTimer = Timer(const Duration(milliseconds: 2600), () {
       if (!mounted) return;
@@ -93,7 +93,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final DateTime now = DateTime.now();
     if (_lastBackAt == null || now.difference(_lastBackAt!) > const Duration(seconds: 2)) {
       _lastBackAt = now;
-      _showToast('再按一次返回退出应用', success: true);
+      _showToast('再按一次返回退出应用', type: CenterTipType.info);
       return;
     }
     unawaited(exitToBackground());
@@ -113,7 +113,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Future<void> _testConnection() async {
     final String? url = _normalizedServerUrl();
     if (url == null) {
-      _showToast('请填写以 http:// 或 https:// 开头的地址', success: false);
+      _showToast('请填写以 http:// 或 https:// 开头的地址', type: CenterTipType.error);
       return;
     }
 
@@ -123,10 +123,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       final ServerHealth health = await api.health();
       if (!mounted) return;
-      _showToast('连接成功：资源 ${health.resourceCount} 个', success: true);
+      _showToast('连接成功：资源 ${health.resourceCount} 个', type: CenterTipType.success);
     } on ApiException catch (err) {
       if (!mounted) return;
-      _showToast(err.message, success: false);
+      _showToast(err.message, type: CenterTipType.error);
     } finally {
       if (mounted) setState(() => _testing = false);
     }
@@ -172,7 +172,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final ColorScheme scheme = theme.colorScheme;
     final VaultColors vault = context.vaultColors;
     final bool isDark = theme.brightness == Brightness.dark;
-    final double topSafe = MediaQuery.paddingOf(context).top;
 
     return PopScope(
       canPop: false,
@@ -216,50 +215,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
-                          // 横向紧凑排列图标与标语，整体上移，避免 Android 软键盘遮挡表单与登录按钮。
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          // 标题与标语居中紧凑排列，整体上移，避免 Android 软键盘遮挡表单与登录按钮。
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
                             children: <Widget>[
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: isDark
-                                        ? const <Color>[Color(0xFF3DA2FF), Color(0xFF0A6AD8)]
-                                        : const <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
-                                  ),
-                                  borderRadius: BorderRadius.circular(13),
-                                  boxShadow: <BoxShadow>[
-                                    BoxShadow(
-                                      color: scheme.primary.withValues(alpha: isDark ? 0.35 : 0.25),
-                                      blurRadius: 14,
-                                      offset: const Offset(0, 5),
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(Icons.inventory_2_rounded, size: 22, color: Colors.white),
+                              Text(
+                                'NutVault',
+                                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 24),
                               ),
-                              const SizedBox(width: 12),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    'NutVault',
-                                    style: theme.textTheme.headlineMedium?.copyWith(fontSize: 22),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    '连接你的素材库',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
+                              const SizedBox(height: 2),
+                              Text(
+                                '连接你的素材库',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontSize: 13,
+                                ),
                               ),
                             ],
                           ),
@@ -417,52 +388,38 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
               ),
             ),
-            // 顶部定时消失的浮窗提示（连接成功/失败或双击返回退出提示）。
-            if (_toastMessage != null)
-              Positioned(
-                top: topSafe + 12,
-                left: 20,
-                right: 20,
-                child: IgnorePointer(
+            // 整体居中的定时提示（连接成功/失败或双击返回退出提示），页面销毁时随 _toastTimer 一并取消。
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: GlassSurface(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: (_toastSuccess ? vault.success : scheme.error).withValues(alpha: 0.45),
-                            width: 0.9,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      reverseDuration: const Duration(milliseconds: 140),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (Widget child, Animation<double> animation) {
+                        return FadeTransition(
+                          opacity: animation,
+                          child: ScaleTransition(
+                            scale: Tween<double>(begin: 0.92, end: 1).animate(animation),
+                            child: child,
                           ),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                _toastSuccess ? Icons.check_circle_rounded : Icons.error_rounded,
-                                size: 17,
-                                color: _toastSuccess ? vault.success : scheme.error,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  _toastMessage!,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: _toastSuccess ? vault.success : scheme.error,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                        );
+                      },
+                      child: _toastMessage == null
+                          ? const SizedBox.shrink()
+                          : CenterTip(
+                              key: ValueKey<String>('${_toastType.name}:$_toastMessage'),
+                              message: _toastMessage!,
+                              type: _toastType,
+                            ),
                     ),
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),

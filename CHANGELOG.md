@@ -12,6 +12,7 @@
 - 新增 `scripts/extract_changelog.py` 发布说明提取脚本，CI 自动按版本提取更新日志并在客户端空正文时回退读取。
 - 客户端接入 `go_router` 路由守卫集中管理登录态跳转（移除废弃的 `root_gate.dart`）。
 - 新增代码评审与安全审计文档（`docs/CODE_REVIEW.md`、`docs/SECURITY_AND_BUG_AUDIT.md`）。
+- 新增客户端整体居中提示组件 `CenterTip` 及 `showCenterTip` / `dismissCenterTip`（`client/lib/widgets/center_tip.dart`），并替换登录页原本内联的顶部浮窗提示。
 
 ### 优化
 - 设置页「服务端」改为只读展示当前连接地址并提供测试连接，地址修改统一收口到登录页。
@@ -24,6 +25,7 @@
 - 移除首页右上角「更多」菜单与顶栏中重复的「刷新」按钮，精简顶栏留出目录标题空间（保留下拉刷新与快捷键）。
 - 服务端 `internal/api` 按职责拆分为 `handler` / `httpx` / `middleware` 子包；移除 `GET /api/health` 的版本号返回并同步更新客户端与 `docs/API.md`。
 - 移除「下载当前目录」功能与废弃脚本 `scripts/migrate_layout.py`；更新 Android/Windows 应用图标。
+- 移除客户端（登录页、启动检查页、侧边抽屉）与管理端（登录页、侧边栏）中的旧立方体/保险柜图标及 `.brand-mark` 样式。
 
 ### 修复
 - 修复重新登录按钮在部分状态下无法跳转回登录页的问题。
@@ -36,4 +38,5 @@
 - 修复服务端断联时长时间转圈与主列表/左侧目录树状态不同步的问题（缩短常规请求超时，断联错误同步传播并支持双向同步重试）。
 - 修复顶栏「更多」菜单弹出位置遮挡按钮与顶部功能栏的问题（改为在按钮下方展开）。
 - 将更新提示与轻提示收敛为右上角紧凑小弹窗及精简 SnackBar，避免大面积浮窗遮挡页面结构与上传按钮。
+- 修复 Android 上双击返回调用 `SystemNavigator.pop()` 销毁 `Activity` 后重新打开应用长时间白屏、卡死或黑屏的问题（改为调用原生 `moveTaskToBack(true)` 退回后台）。
 - 移除顶栏「上一级」图标，统一使用系统返回回到上一次浏览页面。

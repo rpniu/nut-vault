@@ -29,7 +29,7 @@ class UpdateFloatingBanner extends ConsumerWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
 
-    final EdgeInsets safe = MediaQuery.paddingOf(context);
+    MediaQuery.paddingOf(context);
     final Widget card = ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 268),
       child: Material(
@@ -208,10 +208,15 @@ class UpdateFloatingBanner extends ConsumerWidget {
       ),
     );
 
-    return Positioned(
-      top: safe.top + kToolbarHeight + 8,
-      right: safe.right + 12,
-      child: card,
+    return Positioned.fill(
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: card,
+          ),
+        ),
+      ),
     );
   }
 }

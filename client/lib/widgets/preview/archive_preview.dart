@@ -8,6 +8,7 @@ import '../../services/api_service.dart';
 import '../../services/providers.dart';
 import '../../services/secret_service.dart';
 import '../glass_surface.dart';
+import '../tip_popup.dart';
 
 /// 压缩包预览：左侧目录树、右侧就地预览，加密包先输密码（决策 19、22、66、67）。
 class ArchivePreview extends ConsumerStatefulWidget {
@@ -117,9 +118,7 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
       if (mounted) setState(() => _remembered = true);
     } on ApiException catch (err) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('密码托管失败：${err.message}')),
-      );
+      showTipPopup(context, '密码托管失败：${err.message}', isError: true);
     }
   }
 

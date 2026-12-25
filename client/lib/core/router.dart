@@ -62,18 +62,9 @@ class _SplashGatePageState extends ConsumerState<SplashGatePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
-                ),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: const Icon(Icons.inventory_2_rounded, size: 26, color: Colors.white),
+            Text(
+              'NutVault',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 22),
             ),
             const SizedBox(height: 16),
             SizedBox(
