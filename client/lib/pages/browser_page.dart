@@ -245,52 +245,39 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     setState(() => _selectedIds.clear());
   }
 
-  Widget _selectionActionBar() {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final List<Resource> items = ref.read(resourceListProvider).value?.items ?? const <Resource>[];
-    final List<Resource> files = items.where((Resource e) => e.isFile).toList();
-    final bool allSelected = files.isNotEmpty && files.every((Resource e) => _selectedIds.contains(e.id));
-
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: GlassSurface(
-            border: Border.all(color: scheme.outlineVariant, width: 0.8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: <Widget>[
-                Text(
-                  '已选 ${_selectedIds.length} 项',
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: _batchDownloading ? null : () => _toggleSelectAll(items),
-                  child: Text(allSelected ? '取消全选' : '全选'),
-                ),
-                TextButton(
-                  onPressed: _batchDownloading ? null : _clearSelection,
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: 4),
-                FilledButton.icon(
-                  onPressed: _batchDownloading ? null : () => _batchDownload(items),
-                  icon: const Icon(Icons.download_rounded, size: 17),
-                  label: const Text('批量下载'),
-                ),
-              ],
+  /// 打开上传方式选择菜单（支持目录上传时弹出底部面板，否则直接选文件）。
+  Future<void> _openUploadMenu() async {
+    if (!supportsDirectoryTransfer) {
+      await _pickAndUpload();
+      return;
+    }
+    final String? action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.upload_file_rounded),
+              title: const Text('上传文件'),
+              onTap: () => Navigator.of(context).pop('file'),
             ),
-          ),
+            ListTile(
+              leading: const Icon(Icons.drive_folder_upload_rounded),
+              title: const Text('上传文件夹'),
+              onTap: () => Navigator.of(context).pop('folder'),
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );
+    if (action == 'file') {
+      await _pickAndUpload();
+    } else if (action == 'folder') {
+      await _pickFolderAndUpload();
+    }
   }
 
   /// 选择批量下载的保存位置（应用私有目录或指定外部目录）。
@@ -489,37 +476,70 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       },
     };
 
-    // 统一使用完整的安卓端抽屉与交互体验（无桌面宽屏特化分支）。
-    final double mobileTopPadding = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool signedIn = ref.watch(authProvider).status == AuthStatus.signedIn;
+    final bool selecting = _selectedIds.isNotEmpty;
+    final List<Resource> currentItems =
+        ref.watch(resourceListProvider).value?.items ?? const <Resource>[];
+    final List<Resource> currentFiles =
+        currentItems.where((Resource e) => e.isFile).toList();
+    final bool allSelected = currentFiles.isNotEmpty &&
+        currentFiles.every((Resource e) => _selectedIds.contains(e.id));
+
     final Widget scaffold = Scaffold(
       key: _scaffoldKey,
-      extendBodyBehindAppBar: true,
       drawerEdgeDragWidth: MediaQuery.sizeOf(context).width * 0.35,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: GlassSurface(
-          border: Border(
-            bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
-          ),
-          child: AppBar(
-            leading: IconButton(
-              icon: const Icon(Icons.menu_rounded),
-              tooltip: '目录',
-              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-            ),
-            title: Text(pathLabel(path)),
-            actions: <Widget>[
-              IconButton(
-                icon: const Icon(Icons.search_rounded),
-                tooltip: '搜索',
-                onPressed: _openSearch,
+      appBar: selecting
+          ? AppBar(
+              backgroundColor: scheme.secondaryContainer,
+              foregroundColor: scheme.onSecondaryContainer,
+              leading: IconButton(
+                icon: const Icon(Icons.close_rounded),
+                tooltip: '取消选择',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: _batchDownloading ? null : _clearSelection,
               ),
-              if (runningUploads > 0) _uploadQueueButton(runningUploads),
-              _moreMenu(compact: true),
-            ],
-          ),
-        ),
-      ),
+              title: Text(
+                '已选 ${_selectedIds.length} 项',
+                style: const TextStyle(
+                  fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: _batchDownloading ? null : () => _toggleSelectAll(currentItems),
+                  child: Text(allSelected ? '取消全选' : '全选'),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.download_rounded),
+                  tooltip: '批量下载',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: _batchDownloading ? null : () => _batchDownload(currentItems),
+                ),
+              ],
+            )
+          : AppBar(
+              backgroundColor: scheme.surface,
+              surfaceTintColor: scheme.surfaceTint,
+              scrolledUnderElevation: 2,
+              leading: IconButton(
+                icon: const Icon(Icons.menu_rounded),
+                tooltip: '目录',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+              ),
+              title: Text(pathLabel(path)),
+              actions: <Widget>[
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: '搜索',
+                  constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                  onPressed: _openSearch,
+                ),
+                if (runningUploads > 0) _uploadQueueButton(runningUploads),
+                _moreMenu(compact: true),
+              ],
+            ),
       drawer: _drawer(),
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -538,9 +558,15 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           }
         },
         onHorizontalDragCancel: () => _horizontalDragDx = 0,
-        child: _content(wide: false, topPadding: mobileTopPadding),
+        child: _content(wide: false, topPadding: 10),
       ),
-      bottomNavigationBar: _selectedIds.isEmpty ? null : _selectionActionBar(),
+      floatingActionButton: signedIn && !selecting
+          ? FloatingActionButton(
+              tooltip: '上传',
+              onPressed: _openUploadMenu,
+              child: const Icon(Icons.upload_rounded),
+            )
+          : null,
     );
 
     return PopScope(
@@ -559,7 +585,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   Widget _uploadQueueButton(int runningUploads) {
     return IconButton(
       tooltip: '上传队列',
-      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       onPressed: _openUploadPanel,
       icon: Badge(
         label: Text('$runningUploads'),
@@ -573,6 +599,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     return PopupMenuButton<String>(
       tooltip: '更多操作',
       icon: const Icon(Icons.more_horiz_rounded, size: 20),
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 4),
       onSelected: (String value) {
         switch (value) {
           case 'upload':
@@ -759,7 +787,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           child: FilledButton(
             onPressed: expired
                 ? () => ref.read(authProvider.notifier).showLogin()
-                : () => ref.read(resourceListProvider.notifier).refresh(),
+                : _refresh,
             child: Text(expired ? '重新登录' : '重试'),
           ),
         ),
@@ -794,14 +822,16 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 20),
-          Center(
-            child: FilledButton.icon(
-              onPressed: _pickAndUpload,
-              icon: const Icon(Icons.upload_file_rounded, size: 18),
-              label: const Text('上传文件'),
+          if (ref.watch(authProvider).status == AuthStatus.signedIn) ...<Widget>[
+            const SizedBox(height: 20),
+            Center(
+              child: FilledButton.tonalIcon(
+                onPressed: _pickAndUpload,
+                icon: const Icon(Icons.upload_file_rounded, size: 18),
+                label: const Text('上传文件'),
+              ),
             ),
-          ),
+          ],
         ],
       );
     }

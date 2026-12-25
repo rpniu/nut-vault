@@ -120,10 +120,29 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
           ],
           error: (Object error, StackTrace _) => <Widget>[
             Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                '目录加载失败：$error',
-                style: TextStyle(color: scheme.error, fontSize: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '目录加载失败：$error',
+                    style: TextStyle(color: scheme.error, fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      ref.invalidate(directoryChildrenProvider);
+                      ref.read(resourceListProvider.notifier).refresh();
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 15),
+                    label: const Text('重试', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
               ),
             ),
           ],

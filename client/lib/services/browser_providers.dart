@@ -224,8 +224,23 @@ final AsyncNotifierProvider<ResourceListNotifier, ResourceListState> resourceLis
     AsyncNotifierProvider<ResourceListNotifier, ResourceListState>(ResourceListNotifier.new);
 
 /// 指定目录下的子目录，供目录树懒加载（决策 51、53）。
+///
+/// 当主列表已因网络断联/超时失败时，直接同步返回同一错误，避免侧栏再次长时间转圈等待。
 final directoryChildrenProvider = FutureProvider.family<List<Resource>, String>((Ref ref, String path) async {
   ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
+  final ApiException? listNetworkError = ref.watch(
+    resourceListProvider.select((AsyncValue<ResourceListState> s) {
+      final Object? err = s.error;
+      if (s.hasError && err is ApiException && err.isNetworkError) {
+        return err;
+      }
+      return null;
+    }),
+  );
+  if (listNetworkError != null) {
+    throw listNetworkError;
+  }
+
   final ResourcePage page = await ref.read(apiServiceProvider).listResources(
         path: path,
         sort: 'name',

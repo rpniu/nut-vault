@@ -347,10 +347,11 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
       backgroundColor: isDark ? const Color(0xFF2C2C2E) : const Color(0xFF1C1C1E),
-      contentTextStyle: const TextStyle(color: Color(0xFFF5F5F7), fontSize: 13.5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      elevation: 6,
+      contentTextStyle: const TextStyle(color: Color(0xFFF5F5F7), fontSize: 12.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      elevation: 4,
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(

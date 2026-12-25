@@ -11,11 +11,19 @@ import '../models/resource.dart';
 ///
 /// 服务端的错误体为 `{"error": "..."}`，这里取出文案与状态码供界面展示。
 class ApiException implements Exception {
-  ApiException(this.message, {this.statusCode, this.payload});
+  ApiException(
+    this.message, {
+    this.statusCode,
+    this.payload,
+    this.isNetworkError = false,
+  });
 
   final String message;
   final int? statusCode;
   final Map<String, dynamic>? payload;
+
+  /// 是否为连接失败或超时等网络层错误，便于页面与侧栏目录树同步进入断联态。
+  final bool isNetworkError;
 
   @override
   String toString() => message;
@@ -36,17 +44,17 @@ class ApiService {
       : _dio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 5),
-            sendTimeout: const Duration(seconds: 10),
-            receiveTimeout: const Duration(seconds: 12),
+            connectTimeout: const Duration(seconds: 3),
+            sendTimeout: const Duration(seconds: 6),
+            receiveTimeout: const Duration(seconds: 8),
           ),
         ),
         _refreshDio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 4),
-            sendTimeout: const Duration(seconds: 5),
-            receiveTimeout: const Duration(seconds: 5),
+            connectTimeout: const Duration(seconds: 2),
+            sendTimeout: const Duration(seconds: 3),
+            receiveTimeout: const Duration(seconds: 4),
           ),
         ) {
     _dio.interceptors.add(_authInterceptor());
@@ -325,8 +333,8 @@ class ApiService {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '/api/auth/me',
         options: Options(
-          sendTimeout: const Duration(seconds: 4),
-          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
         ),
       );
       return User.fromJson(response.data as Map<String, dynamic>);
@@ -353,8 +361,8 @@ class ApiService {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '/api/health',
         options: Options(
-          sendTimeout: const Duration(seconds: 4),
-          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
         ),
       );
       return ServerHealth.fromJson(response.data as Map<String, dynamic>);
@@ -488,10 +496,10 @@ class ApiService {
     if (err.type == DioExceptionType.connectionTimeout ||
         err.type == DioExceptionType.receiveTimeout ||
         err.type == DioExceptionType.sendTimeout) {
-      return ApiException('请求超时，请检查网络与服务端状态');
+      return ApiException('请求超时，请检查网络与服务端状态', isNetworkError: true);
     }
     if (err.type == DioExceptionType.connectionError) {
-      return ApiException('无法连接服务端，请检查地址与网络');
+      return ApiException('无法连接服务端，请检查地址与网络', isNetworkError: true);
     }
     return ApiException(err.message ?? '网络错误');
   }
