@@ -235,4 +235,61 @@ void main() {
 
     expect(find.textContaining('下载失败'), findsOneWidget);
   });
+
+  test('isVideoCompleted 在末尾及 200ms 容差内返回 true', () {
+    expect(
+      isVideoCompleted(const VideoPlayerValue(duration: Duration.zero, position: Duration.zero)),
+      isFalse,
+    );
+    expect(
+      isVideoCompleted(
+        const VideoPlayerValue(
+          duration: Duration(seconds: 10),
+          position: Duration(seconds: 3),
+          isInitialized: true,
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      isVideoCompleted(
+        const VideoPlayerValue(
+          duration: Duration(seconds: 10),
+          position: Duration(milliseconds: 9850),
+          isInitialized: true,
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      isVideoCompleted(
+        const VideoPlayerValue(
+          duration: Duration(seconds: 10),
+          position: Duration(seconds: 10),
+          isInitialized: true,
+        ),
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('播放完毕时中央重播按钮可点击触发', (WidgetTester tester) async {
+    int tapped = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: VideoCenterReplayButton(
+              onTap: () => tapped++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+    await tester.tap(find.byType(VideoCenterReplayButton));
+    await tester.pump();
+    expect(tapped, 1);
+  });
 }

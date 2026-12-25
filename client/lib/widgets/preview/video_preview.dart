@@ -14,6 +14,46 @@ import '../../services/playback_service.dart';
 import '../../services/providers.dart';
 import '../glass_surface.dart';
 
+/// 判断视频是否已播放完毕。
+///
+/// 部分播放后端结束时 position 可能比 duration 略小，留出 200ms 容差避免停在末尾无法重播。
+bool isVideoCompleted(VideoPlayerValue value) {
+  if (value.duration <= Duration.zero) return false;
+  return value.isCompleted || value.position >= value.duration - const Duration(milliseconds: 200);
+}
+
+/// 视频播放完毕后显示在画面中央的重播悬浮按钮（中途暂停不显示，避免遮挡画面）。
+class VideoCenterReplayButton extends StatelessWidget {
+  const VideoCenterReplayButton({
+    super.key,
+    required this.onTap,
+  });
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '重新播放',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: GlassSurface(
+          darkOverlay: true,
+          borderRadius: BorderRadius.circular(999),
+          padding: const EdgeInsets.all(14),
+          child: const Icon(
+            Icons.replay_rounded,
+            size: 42,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 视频预览：播放暂停、进度拖动、倍速、音量与全屏（决策 64）。
 ///
 /// 进入后不自动播放，由用户选播放方式（决策 73）：直接播放走流式，
@@ -222,9 +262,12 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     if (controller == null) return;
     if (controller.value.isPlaying) {
       await controller.pause();
-    } else {
-      await controller.play();
+      return;
     }
+    if (isVideoCompleted(controller.value)) {
+      await controller.seekTo(Duration.zero);
+    }
+    await controller.play();
   }
 
   void _toggleControls() {
@@ -437,6 +480,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     final Duration duration = value.duration;
     final Duration position = value.position;
     final double aspectRatio = value.aspectRatio > 0 ? value.aspectRatio : 16 / 9;
+    final bool completed = isVideoCompleted(value);
 
     return ColoredBox(
       color: Colors.black,
@@ -454,13 +498,8 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                     alignment: Alignment.center,
                     children: <Widget>[
                       VideoPlayer(controller),
-                      if (!value.isPlaying)
-                        GlassSurface(
-                          darkOverlay: true,
-                          borderRadius: BorderRadius.circular(999),
-                          padding: const EdgeInsets.all(14),
-                          child: const Icon(Icons.play_arrow_rounded, size: 42, color: Colors.white),
-                        ),
+                      if (!value.isPlaying && completed)
+                        VideoCenterReplayButton(onTap: _togglePlay),
                     ],
                   ),
                 ),
@@ -478,7 +517,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
                 child: AnimatedOpacity(
                   opacity: _controlsVisible ? 1 : 0,
                   duration: const Duration(milliseconds: 180),
-                  child: _controls(value, duration, position),
+                  child: _controls(value, duration, position, completed),
                 ),
               ),
             ),
@@ -488,7 +527,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     );
   }
 
-  Widget _controls(VideoPlayerValue value, Duration duration, Duration position) {
+  Widget _controls(VideoPlayerValue value, Duration duration, Duration position, bool completed) {
     final double max = duration.inMilliseconds.toDouble();
     final double current = position.inMilliseconds.toDouble().clamp(0, max <= 0 ? 0 : max);
 
@@ -516,8 +555,13 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
           Row(
             children: <Widget>[
               IconButton(
-                icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
-                tooltip: value.isPlaying ? '暂停' : '播放',
+                icon: Icon(
+                  value.isPlaying
+                      ? Icons.pause_rounded
+                      : (completed ? Icons.replay_rounded : Icons.play_arrow_rounded),
+                  color: Colors.white,
+                ),
+                tooltip: value.isPlaying ? '暂停' : (completed ? '重新播放' : '播放'),
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _togglePlay,
               ),
