@@ -14,14 +14,24 @@ class ResourceListView extends StatelessWidget {
     required this.items,
     required this.controller,
     required this.onOpenDir,
+    this.thumbnailUrl,
+    this.imageHeaders = const <String, String>{},
     this.onOpenFile,
+    this.selectedIds = const <String>{},
+    this.onToggleSelect,
+    this.onLongPressItem,
     this.topPadding = 10,
   });
 
   final List<Resource> items;
   final ScrollController controller;
   final ValueChanged<Resource> onOpenDir;
+  final String Function(String id)? thumbnailUrl;
+  final Map<String, String> imageHeaders;
   final ValueChanged<Resource>? onOpenFile;
+  final Set<String> selectedIds;
+  final ValueChanged<Resource>? onToggleSelect;
+  final ValueChanged<Resource>? onLongPressItem;
 
   /// 顶部留白，用于悬浮毛玻璃工具栏穿透滚动时避让初始第一项。
   final double topPadding;
@@ -30,6 +40,7 @@ class ResourceListView extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
+    final bool selecting = selectedIds.isNotEmpty;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -39,12 +50,13 @@ class ResourceListView extends StatelessWidget {
             : 16;
         return ListView.builder(
           controller: controller,
-          padding: EdgeInsets.fromLTRB(horizontal, topPadding, horizontal, 20),
+          padding: EdgeInsets.fromLTRB(horizontal, topPadding, horizontal, selecting ? 96 : 20),
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
         final Resource item = items[index];
         final bool isFirst = index == 0;
         final bool isLast = index == items.length - 1;
+        final bool selected = selectedIds.contains(item.id);
         final Color tint = vault.colorForKind(item.kind, isDir: item.isDir);
 
         final BorderRadius radius = BorderRadius.vertical(
@@ -52,16 +64,21 @@ class ResourceListView extends StatelessWidget {
           bottom: isLast ? const Radius.circular(16) : Radius.zero,
         );
 
+        final bool isDark = Theme.of(context).brightness == Brightness.dark;
         return Container(
           decoration: BoxDecoration(
-            color: scheme.surfaceContainerLowest,
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.08)
+                : scheme.surfaceContainerLowest,
             borderRadius: radius,
-            border: Border(
-              left: BorderSide(color: scheme.outlineVariant, width: 0.8),
-              right: BorderSide(color: scheme.outlineVariant, width: 0.8),
-              top: isFirst ? BorderSide(color: scheme.outlineVariant, width: 0.8) : BorderSide.none,
-              bottom: isLast ? BorderSide(color: scheme.outlineVariant, width: 0.8) : BorderSide.none,
-            ),
+            border: isDark
+                ? Border(
+                    left: BorderSide(color: scheme.outlineVariant, width: 0.6),
+                    right: BorderSide(color: scheme.outlineVariant, width: 0.6),
+                    top: isFirst ? BorderSide(color: scheme.outlineVariant, width: 0.6) : BorderSide.none,
+                    bottom: isLast ? BorderSide(color: scheme.outlineVariant, width: 0.6) : BorderSide.none,
+                  )
+                : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -72,17 +89,33 @@ class ResourceListView extends StatelessWidget {
                 child: InkWell(
                   borderRadius: radius,
                   hoverColor: scheme.onSurface.withValues(alpha: 0.035),
-                  onTap: () => item.isDir ? onOpenDir(item) : onOpenFile?.call(item),
+                  onTap: () {
+                    if (selecting) {
+                      onToggleSelect?.call(item);
+                    } else {
+                      item.isDir ? onOpenDir(item) : onOpenFile?.call(item);
+                    }
+                  },
+                  onLongPress: onLongPressItem == null ? null : () => onLongPressItem!(item),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: Row(
                       children: <Widget>[
-                        SquircleIconBadge(
-                          icon: iconForKind(item.kind, isDir: item.isDir),
-                          color: tint,
-                          size: 38,
-                          iconSize: 20,
-                        ),
+                        if (selecting && item.isFile) ...<Widget>[
+                          Semantics(
+                            selected: selected,
+                            label: selected ? '已选中' : '未选中',
+                            child: Icon(
+                              selected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              size: 20,
+                              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        _leadingThumb(context, item, tint),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -106,7 +139,10 @@ class ResourceListView extends StatelessWidget {
                                   ),
                                   if (item.encrypted) ...<Widget>[
                                     const SizedBox(width: 6),
-                                    Icon(Icons.lock_rounded, size: 13, color: vault.warning),
+                                    Tooltip(
+                                      message: '已加密',
+                                      child: Icon(Icons.lock_rounded, size: 13, color: vault.warning),
+                                    ),
                                   ],
                                 ],
                               ),
@@ -115,23 +151,37 @@ class ResourceListView extends StatelessWidget {
                                 Wrap(
                                   spacing: 5,
                                   runSpacing: 3,
-                                  children: item.tags.take(4).map((String tag) {
-                                    return Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-                                      decoration: BoxDecoration(
-                                        color: scheme.primary.withValues(alpha: 0.09),
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                      child: Text(
-                                        '#$tag',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: scheme.primary,
+                                  children: <Widget>[
+                                    ...item.tags.take(2).map((String tag) {
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                                        decoration: BoxDecoration(
+                                          color: scheme.primary.withValues(alpha: 0.08),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          '#$tag',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: scheme.primary,
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                    if (item.tags.length > 2)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 1.5),
+                                        child: Text(
+                                          '+${item.tags.length - 2}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
                                         ),
                                       ),
-                                    );
-                                  }).toList(),
+                                  ],
                                 ),
                               ],
                             ],
@@ -155,7 +205,7 @@ class ResourceListView extends StatelessWidget {
                             Text(
                               formatTime(item.updatedAt),
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
                                 fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                               ),
@@ -177,7 +227,7 @@ class ResourceListView extends StatelessWidget {
               ),
               if (!isLast)
                 Padding(
-                  padding: const EdgeInsets.only(left: 64),
+                  padding: const EdgeInsets.only(left: 66),
                   child: Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
                 ),
             ],
@@ -186,6 +236,78 @@ class ResourceListView extends StatelessWidget {
           },
         );
       },
+    );
+  }
+
+  /// 列表行左侧图标/缩略图：未加密的图片和视频显示 40x40 圆角缩略图，其余回退为图标徽章。
+  Widget _leadingThumb(BuildContext context, Resource item, Color tint) {
+    final bool hasThumbnail =
+        thumbnailUrl != null && !item.isDir && !item.encrypted && (item.kind == 'image' || item.kind == 'video');
+    final Widget fallback = SquircleIconBadge(
+      icon: iconForKind(item.kind, isDir: item.isDir),
+      color: tint,
+      size: 40,
+      iconSize: 20,
+    );
+    if (!hasThumbnail) return fallback;
+
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Widget image = Image.network(
+      thumbnailUrl!(item.id),
+      headers: imageHeaders,
+      width: 40,
+      height: 40,
+      fit: BoxFit.contain,
+      // 仅限制单边解码尺寸，避免强制拉伸破坏原图宽高比。
+      cacheWidth: 120,
+      loadingBuilder: (BuildContext context, Widget child, ImageChunkEvent? progress) {
+        if (progress == null) return child;
+        return Container(
+          width: 40,
+          height: 40,
+          color: scheme.surfaceContainerHigh,
+          alignment: Alignment.center,
+          child: Icon(
+            iconForKind(item.kind),
+            size: 18,
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+          ),
+        );
+      },
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) => fallback,
+    );
+
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.6),
+          width: 0.6,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: item.kind == 'video'
+          ? Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                image,
+                Center(
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.48),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 14),
+                  ),
+                ),
+              ],
+            )
+          : image,
     );
   }
 }
@@ -202,6 +324,9 @@ class ResourceGridView extends StatelessWidget {
     required this.imageHeaders,
     required this.onOpenDir,
     this.onOpenFile,
+    this.selectedIds = const <String>{},
+    this.onToggleSelect,
+    this.onLongPressItem,
     this.topPadding = 10,
   });
 
@@ -211,6 +336,9 @@ class ResourceGridView extends StatelessWidget {
   final Map<String, String> imageHeaders;
   final ValueChanged<Resource> onOpenDir;
   final ValueChanged<Resource>? onOpenFile;
+  final Set<String> selectedIds;
+  final ValueChanged<Resource>? onToggleSelect;
+  final ValueChanged<Resource>? onLongPressItem;
 
   /// 顶部留白，用于悬浮毛玻璃工具栏穿透滚动时避让初始第一行卡片。
   final double topPadding;
@@ -219,13 +347,14 @@ class ResourceGridView extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
+    final bool selecting = selectedIds.isNotEmpty;
     // 根据系统字号缩放比例动态扩展网格卡片高度，避免大字号下底部标题溢出或挤压缩略图。
     final double textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     final double cardExtent = 204 + (textScale - 1.0) * 44;
 
     return GridView.builder(
       controller: controller,
-      padding: EdgeInsets.fromLTRB(16, topPadding, 16, 20),
+      padding: EdgeInsets.fromLTRB(16, topPadding, 16, selecting ? 96 : 20),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 196,
         mainAxisExtent: cardExtent,
@@ -235,12 +364,18 @@ class ResourceGridView extends StatelessWidget {
       itemCount: items.length,
       itemBuilder: (BuildContext context, int index) {
         final Resource item = items[index];
+        final bool selected = selectedIds.contains(item.id);
 
         return Container(
           decoration: BoxDecoration(
-            color: scheme.surfaceContainerLowest,
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.08)
+                : scheme.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: scheme.outlineVariant, width: 0.8),
+            border: Border.all(
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 1.5 : 0.8,
+            ),
             boxShadow: <BoxShadow>[
               BoxShadow(
                 color: vault.subtleCardShadow,
@@ -253,7 +388,14 @@ class ResourceGridView extends StatelessWidget {
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () => item.isDir ? onOpenDir(item) : onOpenFile?.call(item),
+              onTap: () {
+                if (selecting) {
+                  onToggleSelect?.call(item);
+                } else {
+                  item.isDir ? onOpenDir(item) : onOpenFile?.call(item);
+                }
+              },
+              onLongPress: onLongPressItem == null ? null : () => onLongPressItem!(item),
               hoverColor: scheme.onSurface.withValues(alpha: 0.03),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,16 +405,47 @@ class ResourceGridView extends StatelessWidget {
                       fit: StackFit.expand,
                       children: <Widget>[
                         _preview(context, item),
+                        if (selecting && item.isFile)
+                          Positioned(
+                            top: 8,
+                            left: 8,
+                            child: Semantics(
+                              selected: selected,
+                              label: selected ? '已选中' : '未选中',
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? scheme.primary
+                                      : Colors.black.withValues(alpha: 0.35),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                ),
+                                child: selected
+                                    ? const Icon(Icons.check_rounded, size: 14, color: Colors.white)
+                                    : null,
+                              ),
+                            ),
+                          ),
                         if (item.encrypted)
                           Positioned(
                             top: 8,
                             right: 8,
-                            child: GlassSurface(
-                              darkOverlay: true,
-                              borderRadius: BorderRadius.circular(999),
-                              padding: const EdgeInsets.all(5),
-                              blurSigma: 12,
-                              child: const Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+                            child: Tooltip(
+                              message: '已加密',
+                              child: Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: const Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+                              ),
                             ),
                           ),
                       ],
@@ -343,16 +516,19 @@ class ResourceGridView extends StatelessWidget {
       );
     }
 
-    final Widget thumbnail = Image.network(
-      thumbnailUrl(item.id),
-      headers: imageHeaders,
-      fit: BoxFit.cover,
-      errorBuilder: (BuildContext context, Object error, StackTrace? stack) => Container(
-        color: scheme.surfaceContainerHigh,
-        alignment: Alignment.center,
-        child: Icon(
-          item.kind == 'video' ? Icons.movie_outlined : Icons.broken_image_outlined,
-          color: scheme.onSurfaceVariant,
+    final Widget thumbnail = ColoredBox(
+      color: scheme.surfaceContainerLow,
+      child: Image.network(
+        thumbnailUrl(item.id),
+        headers: imageHeaders,
+        fit: BoxFit.contain,
+        errorBuilder: (BuildContext context, Object error, StackTrace? stack) => Container(
+          color: scheme.surfaceContainerHigh,
+          alignment: Alignment.center,
+          child: Icon(
+            item.kind == 'video' ? Icons.movie_outlined : Icons.broken_image_outlined,
+            color: scheme.onSurfaceVariant,
+          ),
         ),
       ),
     );
@@ -364,12 +540,20 @@ class ResourceGridView extends StatelessWidget {
       children: <Widget>[
         thumbnail,
         Center(
-          child: GlassSurface(
-            darkOverlay: true,
-            borderRadius: BorderRadius.circular(999),
-            padding: const EdgeInsets.all(9),
-            blurSigma: 14,
-            child: const Icon(Icons.play_arrow, color: Colors.white, size: 24),
+          child: Semantics(
+            label: '视频',
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  width: 0.8,
+                ),
+              ),
+              child: const Icon(Icons.play_arrow, color: Colors.white, size: 24),
+            ),
           ),
         ),
       ],

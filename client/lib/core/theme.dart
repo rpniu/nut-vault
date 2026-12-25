@@ -257,7 +257,7 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     dividerTheme: DividerThemeData(
       color: scheme.outlineVariant,
-      thickness: 0.8,
+      thickness: 0.5,
       space: 1,
     ),
     cardTheme: CardThemeData(
@@ -266,13 +266,15 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: scheme.outlineVariant, width: 0.8),
+        borderRadius: BorderRadius.circular(14),
+        side: isDark
+            ? BorderSide(color: scheme.outlineVariant, width: 0.6)
+            : BorderSide.none,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7),
+      fillColor: isDark ? const Color(0xFF2C2C2E) : const Color(0xFFEBEBF0),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -280,7 +282,7 @@ ThemeData buildTheme(Brightness brightness) {
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

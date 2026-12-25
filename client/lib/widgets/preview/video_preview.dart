@@ -23,6 +23,8 @@ class VideoPreview extends ConsumerStatefulWidget {
     super.key,
     required this.resource,
     this.onFullscreenChanged,
+    this.exitFullscreenSignal,
+    this.autoPlay = true,
     this.platform,
   });
 
@@ -30,6 +32,12 @@ class VideoPreview extends ConsumerStatefulWidget {
 
   /// 视频全屏时隐藏顶栏，退出后恢复。
   final ValueChanged<bool>? onFullscreenChanged;
+
+  /// 外部触发退出全屏的信号（例如系统返回键在全屏态下优先退出全屏）。
+  final ValueNotifier<int>? exitFullscreenSignal;
+
+  /// 进入预览时是否默认直接流式播放。
+  final bool autoPlay;
 
   /// 测试用：替换各平台的播放源准备方式。
   final PlaybackPlatform? platform;
@@ -44,6 +52,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
   CancelToken? _cancelToken;
   String? _error;
   bool _fullscreen = false;
+  bool _controlsVisible = true;
   bool _downloading = false;
   // 准备播放源期间置位，防止重复点击创建多个控制器与临时文件。
   bool _starting = false;
@@ -52,7 +61,32 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
   PlaybackPlatform get _platform => widget.platform ?? const SystemPlaybackPlatform();
 
   @override
+  void initState() {
+    super.initState();
+    widget.exitFullscreenSignal?.addListener(_handleExitFullscreenSignal);
+    if (widget.autoPlay && _platform.streamingSupported) {
+      Future<void>.microtask(_startStreaming);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.exitFullscreenSignal != widget.exitFullscreenSignal) {
+      oldWidget.exitFullscreenSignal?.removeListener(_handleExitFullscreenSignal);
+      widget.exitFullscreenSignal?.addListener(_handleExitFullscreenSignal);
+    }
+  }
+
+  void _handleExitFullscreenSignal() {
+    if (_fullscreen && mounted) {
+      unawaited(_toggleFullscreen());
+    }
+  }
+
+  @override
   void dispose() {
+    widget.exitFullscreenSignal?.removeListener(_handleExitFullscreenSignal);
     // 退出预览即中止下载并释放播放源，临时文件随之删除。
     _cancelToken?.cancel('界面已关闭');
     final PreparedPlayback? prepared = _prepared;
@@ -193,6 +227,10 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
     }
   }
 
+  void _toggleControls() {
+    setState(() => _controlsVisible = !_controlsVisible);
+  }
+
   Future<void> _seekTo(double milliseconds) async {
     await _controller?.seekTo(Duration(milliseconds: milliseconds.round()));
   }
@@ -217,8 +255,73 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
   @override
   Widget build(BuildContext context) {
     final VideoPlayerController? controller = _controller;
-    if (controller == null) return _launcher(context);
+    if (controller == null) {
+      // 自动播放缓冲期间先展示深色加载态，避免闪现启动卡片；失败或不支持流式时回退到启动卡片。
+      if (_starting && !_downloading && _error == null) {
+        return const ColoredBox(
+          color: Colors.black,
+          child: Center(
+            child: CircularProgressIndicator(color: Colors.white),
+          ),
+        );
+      }
+      return _launcher(context);
+    }
     return _player(controller);
+  }
+
+  /// 启动/重试卡片顶部的视频缩略图（保持原比例，加密或加载失败时回退为视频图标）。
+  Widget _launcherPreview(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
+    final Widget fallback = SquircleIconBadge(
+      icon: iconForKind(widget.resource.kind),
+      color: vault.videoTint,
+      size: 68,
+      iconSize: 34,
+    );
+    if (widget.resource.encrypted) return fallback;
+
+    final ApiService api = ref.read(apiServiceProvider);
+    final String? token = ref.read(prefsProvider).accessToken;
+    final Map<String, String> headers = token == null || token.isEmpty
+        ? const <String, String>{}
+        : <String, String>{'Authorization': 'Bearer $token'};
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220, maxWidth: 360),
+      child: Container(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          alignment: Alignment.center,
+          children: <Widget>[
+            Image.network(
+              api.thumbnailUrl(widget.resource.id, width: 512),
+              headers: headers,
+              fit: BoxFit.contain,
+              errorBuilder: (BuildContext context, Object error, StackTrace? stack) => Padding(
+                padding: const EdgeInsets.all(24),
+                child: fallback,
+              ),
+            ),
+            IgnorePointer(
+              child: GlassSurface(
+                darkOverlay: true,
+                borderRadius: BorderRadius.circular(999),
+                padding: const EdgeInsets.all(10),
+                blurSigma: 12,
+                child: const Icon(Icons.play_arrow_rounded, size: 28, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// 未开始播放时的精致卡片入口页。
@@ -248,12 +351,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              SquircleIconBadge(
-                icon: iconForKind(widget.resource.kind),
-                color: vault.videoTint,
-                size: 68,
-                iconSize: 34,
-              ),
+              _launcherPreview(context),
               const SizedBox(height: 14),
               Text(
                 widget.resource.name,
@@ -345,11 +443,13 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
       child: Stack(
         children: <Widget>[
           Positioned.fill(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: aspectRatio,
-                child: GestureDetector(
-                  onTap: _togglePlay,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggleControls,
+              onDoubleTap: _togglePlay,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: aspectRatio,
                   child: Stack(
                     alignment: Alignment.center,
                     children: <Widget>[
@@ -373,7 +473,14 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
             bottom: 16,
             child: SafeArea(
               top: false,
-              child: _controls(value, duration, position),
+              child: IgnorePointer(
+                ignoring: !_controlsVisible,
+                child: AnimatedOpacity(
+                  opacity: _controlsVisible ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  child: _controls(value, duration, position),
+                ),
+              ),
             ),
           ),
         ],
@@ -411,7 +518,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
               IconButton(
                 icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
                 tooltip: value.isPlaying ? '暂停' : '播放',
-                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 onPressed: _togglePlay,
               ),
               Text(
@@ -459,7 +566,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
               IconButton(
                 icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded, color: Colors.white),
                 tooltip: _fullscreen ? '退出全屏' : '全屏',
-                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 onPressed: _toggleFullscreen,
               ),
             ],

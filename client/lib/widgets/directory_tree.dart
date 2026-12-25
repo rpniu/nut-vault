@@ -6,19 +6,41 @@ import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/browser_providers.dart';
 
+import '../services/local_saved_providers.dart';
+
 /// 目录树：从根目录开始逐层展开，子目录按需加载（决策 51、53）。
-class DirectoryTree extends ConsumerWidget {
-  const DirectoryTree({super.key, this.onSelected});
+///
+/// 「根目录」与「本地已保存」合并在同一位置分组中，点击右侧箭头展开切换。
+class DirectoryTree extends ConsumerStatefulWidget {
+  const DirectoryTree({
+    super.key,
+    this.onSelected,
+    this.onOpenLocalSaved,
+  });
 
   /// 选中目录后的回调，移动端用来关闭抽屉。
   final VoidCallback? onSelected;
 
+  /// 点击「本地已保存」后的回调。
+  final VoidCallback? onOpenLocalSaved;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DirectoryTree> createState() => _DirectoryTreeState();
+}
+
+class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
+  bool _locationExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<List<Resource>> roots = ref.watch(directoryChildrenProvider('/'));
     final String currentPath = ref.watch(currentPathProvider);
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final VaultColors vault = context.vaultColors;
     final bool rootSelected = currentPath == '/';
+    final int savedCount = widget.onOpenLocalSaved == null
+        ? 0
+        : (ref.watch(localSavedProvider).value?.length ?? 0);
 
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -39,16 +61,40 @@ class DirectoryTree extends ConsumerWidget {
           selected: rootSelected,
           leading: Icon(
             Icons.home_rounded,
-            size: 18,
+            size: 20,
             color: rootSelected ? scheme.primary : scheme.onSurfaceVariant,
           ),
           label: '根目录',
           indent: 10,
+          trailing: widget.onOpenLocalSaved == null
+              ? null
+              : _ExpandChevron(
+                  expanded: _locationExpanded,
+                  label: _locationExpanded ? '收起位置菜单' : '展开位置菜单',
+                  selected: rootSelected,
+                  onTap: () => setState(() => _locationExpanded = !_locationExpanded),
+                ),
           onTap: () {
             ref.read(currentPathProvider.notifier).enter('/');
-            onSelected?.call();
+            widget.onSelected?.call();
           },
         ),
+        if (_locationExpanded && widget.onOpenLocalSaved != null)
+          _SidebarRow(
+            selected: false,
+            indent: 26,
+            leading: Icon(
+              Icons.lock_outline_rounded,
+              size: 19,
+              color: vault.archiveTint,
+            ),
+            label: '本地已保存',
+            count: savedCount > 0 ? savedCount : null,
+            onTap: () {
+              widget.onSelected?.call();
+              widget.onOpenLocalSaved?.call();
+            },
+          ),
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
@@ -64,7 +110,7 @@ class DirectoryTree extends ConsumerWidget {
         ),
         ...roots.when(
           data: (List<Resource> dirs) => dirs
-              .map((Resource dir) => _DirectoryNode(directory: dir, depth: 0, onSelected: onSelected))
+              .map((Resource dir) => _DirectoryNode(directory: dir, depth: 0, onSelected: widget.onSelected))
               .toList(),
           loading: () => <Widget>[
             const Padding(
@@ -87,15 +133,73 @@ class DirectoryTree extends ConsumerWidget {
   }
 }
 
-/// Finder 风格的圆角胶囊侧栏项。
+/// 统一的右侧 44×44dp 展开/折叠箭头按钮。
+class _ExpandChevron extends StatelessWidget {
+  const _ExpandChevron({
+    required this.expanded,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final bool expanded;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: expanded ? '折叠' : '展开',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: scheme.onSurface.withValues(alpha: expanded ? 0.08 : 0.04),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: AnimatedRotation(
+                  turns: expanded ? 0.25 : 0,
+                  duration: (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Finder 风格的圆角胶囊侧栏项：展开/折叠按钮固定在右侧并保证 ≥44×44dp 热区，
+/// 避免移动端误触打开文件夹并关闭抽屉。
 class _SidebarRow extends StatelessWidget {
   const _SidebarRow({
     required this.selected,
     required this.leading,
     required this.label,
     required this.onTap,
-    this.indent = 8,
-    this.chevron,
+    this.indent = 10,
+    this.trailing,
     this.count,
   });
 
@@ -104,7 +208,7 @@ class _SidebarRow extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final double indent;
-  final Widget? chevron;
+  final Widget? trailing;
   final int? count;
 
   @override
@@ -119,26 +223,26 @@ class _SidebarRow extends StatelessWidget {
             ? scheme.primaryContainer
             : scheme.onSurface.withValues(alpha: 0.05),
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.only(left: indent, right: 10, top: 7, bottom: 7),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46),
           child: Row(
             children: <Widget>[
-              if (chevron != null) ...<Widget>[
-                chevron!,
-                const SizedBox(width: 2),
-              ],
+              SizedBox(width: indent),
               leading,
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    letterSpacing: -0.1,
-                    color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      letterSpacing: -0.1,
+                      color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
@@ -154,6 +258,10 @@ class _SidebarRow extends StatelessWidget {
                   ),
                 ),
               ],
+              if (trailing != null)
+                trailing!
+              else
+                const SizedBox(width: 12),
             ],
           ),
         ),
@@ -189,30 +297,44 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
       children: <Widget>[
         _SidebarRow(
           selected: selected,
-          indent: 4.0 + widget.depth * 14,
-          chevron: Semantics(
+          indent: 10.0 + widget.depth * 16,
+          leading: Icon(
+            _expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+            size: 20,
+            color: selected ? scheme.primary : vault.folderTint.withValues(alpha: 0.9),
+          ),
+          label: widget.directory.name,
+          count: widget.directory.itemCount,
+          trailing: Semantics(
             button: true,
             label: _expanded ? '折叠 ${widget.directory.name}' : '展开 ${widget.directory.name}',
             child: Tooltip(
               message: _expanded ? '折叠' : '展开',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                hoverColor: scheme.onSurface.withValues(alpha: 0.08),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => setState(() => _expanded = !_expanded),
                 child: SizedBox(
-                  width: 28,
-                  height: 28,
+                  width: 44,
+                  height: 44,
                   child: Center(
-                    child: AnimatedRotation(
-                      turns: _expanded ? 0.25 : 0,
-                      duration: (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 160),
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: scheme.onSurface.withValues(alpha: _expanded ? 0.08 : 0.04),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: AnimatedRotation(
+                        turns: _expanded ? 0.25 : 0,
+                        duration: (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
@@ -220,13 +342,6 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
               ),
             ),
           ),
-          leading: Icon(
-            _expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-            size: 18,
-            color: selected ? scheme.primary : vault.folderTint.withValues(alpha: 0.85),
-          ),
-          label: widget.directory.name,
-          count: widget.directory.itemCount,
           onTap: () {
             ref.read(currentPathProvider.notifier).enter(path);
             widget.onSelected?.call();
@@ -243,16 +358,7 @@ class _DirectoryNodeState extends ConsumerState<_DirectoryNode> {
     return children.when(
       data: (List<Resource> dirs) {
         if (dirs.isEmpty) {
-          return Padding(
-            padding: EdgeInsets.only(left: 34.0 + widget.depth * 14, top: 4, bottom: 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '无子目录',
-                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
-            ),
-          );
+          return const SizedBox.shrink();
         }
         return Column(
           mainAxisSize: MainAxisSize.min,

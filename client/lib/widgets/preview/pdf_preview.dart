@@ -96,7 +96,7 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
                       IconButton(
                         icon: const Icon(Icons.chevron_left_rounded),
                         tooltip: '上一页',
-                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                         onPressed: _page > 1 ? () => controller.jumpToPage(_page - 1) : null,
                       ),
                       Expanded(
@@ -114,7 +114,7 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
                       IconButton(
                         icon: const Icon(Icons.chevron_right_rounded),
                         tooltip: '下一页',
-                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                         onPressed: _page < _pageCount ? () => controller.jumpToPage(_page + 1) : null,
                       ),
                       Padding(

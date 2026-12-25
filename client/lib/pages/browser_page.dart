@@ -13,10 +13,10 @@ import '../models/upload_task.dart';
 import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
+import '../services/download_service.dart';
 import '../services/folder_transfer.dart';
 import '../services/local_directory.dart';
 import '../services/local_saved_providers.dart';
-import '../services/local_saved_service.dart';
 import '../services/providers.dart';
 import '../services/upload_picker.dart';
 import '../services/upload_service.dart';
@@ -40,7 +40,12 @@ class BrowserPage extends ConsumerStatefulWidget {
 }
 
 class _BrowserPageState extends ConsumerState<BrowserPage> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _scroll = ScrollController();
+  DateTime? _lastBackAt;
+  double _horizontalDragDx = 0;
+  final Set<String> _selectedIds = <String>{};
+  bool _batchDownloading = false;
 
   @override
   void initState() {
@@ -65,6 +70,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   void _openDir(Resource dir) {
+    if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
     ref.read(currentPathProvider.notifier).enter(dir.path);
   }
 
@@ -81,11 +87,43 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   }
 
   void _goUp() {
-    ref.read(currentPathProvider.notifier).pop();
+    if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
+    ref.read(currentPathProvider.notifier).goBack();
+  }
+
+  /// 双层返回机制：多选时先取消选中，抽屉打开时先关抽屉，否则回退到上一个访问目录，根目录双击退出。
+  void _handleBack() {
+    if (_selectedIds.isNotEmpty) {
+      setState(() => _selectedIds.clear());
+      return;
+    }
+    final ScaffoldState? scaffoldState = _scaffoldKey.currentState;
+    if (scaffoldState != null && scaffoldState.isDrawerOpen) {
+      scaffoldState.closeDrawer();
+      return;
+    }
+    if (ref.read(currentPathProvider.notifier).goBack()) {
+      return;
+    }
+    final DateTime now = DateTime.now();
+    if (_lastBackAt == null || now.difference(_lastBackAt!) > const Duration(seconds: 2)) {
+      _lastBackAt = now;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('再按一次返回退出应用'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      return;
+    }
+    SystemNavigator.pop();
   }
 
   /// 顶栏按钮与下拉手势共用同一入口，确保目录内容和目录树同步更新。
   Future<void> _refresh() async {
+    if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
     ref.invalidate(directoryChildrenProvider);
     await ref.read(resourceListProvider.notifier).refresh();
   }
@@ -173,82 +211,226 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     }
   }
 
-  /// 把当前目录整棵下载到用户指定的本地目录。
-  Future<void> _downloadCurrentDirectory() async {
-    if (!supportsDirectoryTransfer) {
-      _notify('当前平台不支持选择保存目录');
+  void _toggleSelect(Resource item) {
+    if (item.isDir) {
+      _notify('暂不支持批量下载文件夹，请进入目录选择文件');
       return;
     }
+    setState(() {
+      if (_selectedIds.contains(item.id)) {
+        _selectedIds.remove(item.id);
+      } else {
+        _selectedIds.add(item.id);
+      }
+    });
+  }
 
-    final DownloadDirectory? target;
-    try {
-      target = await pickDownloadDirectory();
-    } on UnsupportedError catch (err) {
-      _notify('$err');
-      return;
-    }
-    if (target == null || !mounted) return;
+  void _toggleSelectAll(List<Resource> items) {
+    final List<Resource> files = items.where((Resource e) => e.isFile).toList();
+    if (files.isEmpty) return;
+    setState(() {
+      final bool allSelected = files.every((Resource e) => _selectedIds.contains(e.id));
+      if (allSelected) {
+        _selectedIds.clear();
+      } else {
+        _selectedIds
+          ..clear()
+          ..addAll(files.map((Resource e) => e.id));
+      }
+    });
+  }
 
-    final String path = ref.read(currentPathProvider);
-    final Resource directory = Resource(
-      id: '',
-      type: 'dir',
-      name: path == '/' ? 'nutvault' : path.split('/').last,
-      path: path,
-      parentPath: parentOf(path),
+  void _clearSelection() {
+    if (_selectedIds.isEmpty) return;
+    setState(() => _selectedIds.clear());
+  }
+
+  Widget _selectionActionBar() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final List<Resource> items = ref.read(resourceListProvider).value?.items ?? const <Resource>[];
+    final List<Resource> files = items.where((Resource e) => e.isFile).toList();
+    final bool allSelected = files.isNotEmpty && files.every((Resource e) => _selectedIds.contains(e.id));
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: GlassSurface(
+            border: Border.all(color: scheme.outlineVariant, width: 0.8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: <Widget>[
+                Text(
+                  '已选 ${_selectedIds.length} 项',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: _batchDownloading ? null : () => _toggleSelectAll(items),
+                  child: Text(allSelected ? '取消全选' : '全选'),
+                ),
+                TextButton(
+                  onPressed: _batchDownloading ? null : _clearSelection,
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  onPressed: _batchDownloading ? null : () => _batchDownload(items),
+                  icon: const Icon(Icons.download_rounded, size: 17),
+                  label: const Text('批量下载'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
+  }
+
+  /// 选择批量下载的保存位置（应用私有目录或指定外部目录）。
+  Future<DownloadTarget?> _askBatchTarget() {
+    return showModalBottomSheet<DownloadTarget>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: const Text('保存到本地已保存'),
+              subtitle: const Text('默认存放在应用私有目录，不公开，可在设置中批量导出'),
+              onTap: () => Navigator.of(context).pop(DownloadTarget.defaultLocation),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('另存为到指定目录'),
+              subtitle: const Text('用系统文件选择器指定保存文件夹'),
+              onTap: () => Navigator.of(context).pop(DownloadTarget.chooseLocation),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 批量下载已选中的文件。
+  Future<void> _batchDownload(List<Resource> items) async {
+    if (_batchDownloading) return;
+    final List<Resource> targets =
+        items.where((Resource e) => e.isFile && _selectedIds.contains(e.id)).toList();
+    if (targets.isEmpty) return;
+
+    final ApiService api = ref.read(apiServiceProvider);
+    final DownloadService service = DownloadService(api);
+    DownloadTarget target = DownloadTarget.defaultLocation;
+    DownloadDirectory? directory;
+
+    if (service.offersLocationChoice) {
+      final DownloadTarget? choice = await _askBatchTarget();
+      if (choice == null || !mounted) return;
+      target = choice;
+    }
+
+    if (target == DownloadTarget.chooseLocation) {
+      try {
+        directory = await pickDownloadDirectory();
+      } on UnsupportedError catch (err) {
+        _notify('$err');
+        return;
+      }
+      if (directory == null || !mounted) return;
+    }
 
     final CancelToken token = CancelToken();
-    final ValueNotifier<DirectoryDownloadProgress> progress =
-        ValueNotifier<DirectoryDownloadProgress>(
-      const DirectoryDownloadProgress(done: 0, total: 0, name: ''),
+    final ValueNotifier<_BatchDownloadProgress> progress =
+        ValueNotifier<_BatchDownloadProgress>(
+      _BatchDownloadProgress(done: 0, total: targets.length, name: targets.first.name),
     );
+    setState(() => _batchDownloading = true);
     unawaited(
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (BuildContext context) => _DirectoryDownloadDialog(
+        builder: (BuildContext context) => _BatchDownloadDialog(
           progress: progress,
           onCancel: token.cancel,
         ),
       ),
     );
 
-    DirectoryDownloadSummary? summary;
-    Object? failure;
-    try {
-      summary = await downloadDirectory(
-        api: ref.read(apiServiceProvider),
-        directory: directory,
-        target: target,
-        onProgress: (int done, int total, String name) {
-          progress.value = DirectoryDownloadProgress(done: done, total: total, name: name);
-        },
-        cancelToken: token,
-      );
-    } on Object catch (err) {
-      failure = err;
+    int done = 0;
+    int savedPrivateCount = 0;
+    final List<String> failed = <String>[];
+    bool canceled = false;
+
+    for (final Resource resource in targets) {
+      if (token.isCancelled) {
+        canceled = true;
+        break;
+      }
+      progress.value = _BatchDownloadProgress(done: done, total: targets.length, name: resource.name);
+      try {
+        if (directory != null) {
+          await directory.saveFile(
+            dio: api.dio,
+            url: api.fileUrl(resource.id),
+            fileName: resource.name,
+            relativeDir: '',
+            mime: mimeOf(resource.name),
+            cancelToken: token,
+          );
+        } else {
+          final DownloadResult result = await service.save(
+            resource,
+            target: DownloadTarget.defaultLocation,
+          );
+          if (result.savedPrivate) savedPrivateCount++;
+        }
+        done++;
+      } on DownloadCanceledException {
+        canceled = true;
+        break;
+      } on DioException catch (err) {
+        if (CancelToken.isCancel(err)) {
+          canceled = true;
+          break;
+        }
+        failed.add(resource.name);
+      } on Object {
+        failed.add(resource.name);
+      }
+    }
+
+    if (savedPrivateCount > 0) {
+      ref.invalidate(localSavedProvider);
     }
 
     if (mounted && !(ModalRoute.of(context)?.isCurrent ?? true)) {
-      // 只在进度对话框确实盖在上面时关闭，避免误弹出浏览页。
       Navigator.of(context).pop();
     }
     progress.dispose();
     if (!mounted) return;
+    setState(() {
+      _batchDownloading = false;
+      if (!canceled) _selectedIds.clear();
+    });
 
-    if (failure != null) {
-      _notify(failure is ApiException ? failure.message : '下载失败：$failure');
-      return;
-    }
-    if (summary == null) return;
-
-    if (summary.canceled) {
-      _notify('已取消，已下载 ${summary.files} 个文件');
-    } else if (summary.failed.isNotEmpty) {
-      _notify('下载完成 ${summary.files}/${summary.total} 个，失败 ${summary.failed.length} 个：${summary.failed.join('、')}');
+    if (canceled) {
+      _notify('已取消，已下载 $done/${targets.length} 个文件');
+    } else if (failed.isNotEmpty) {
+      _notify('下载完成 $done/${targets.length} 个，失败 ${failed.length} 个：${failed.join('、')}');
+    } else if (directory != null) {
+      _notify('已下载 $done 个文件到 ${directory.label}');
     } else {
-      _notify('已下载 ${summary.files} 个文件到 ${target.label}');
+      _notify('已下载 $done 个文件到「本地已保存」');
     }
   }
 
@@ -279,17 +461,17 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bool wide = MediaQuery.sizeOf(context).width >= 900;
     final String path = ref.watch(currentPathProvider);
     final int runningUploads =
         ref.watch(uploadQueueProvider).where((UploadTask task) => !task.state.isTerminal).length;
 
-    // 登录过期时回到登录页。
+    // 仅在已登录态下因令牌过期回到登录页；访客态保留当前页并由错误视图提示登录。
     ref.listen<AsyncValue<ResourceListState>>(
       resourceListProvider,
       (AsyncValue<ResourceListState>? previous, AsyncValue<ResourceListState> next) {
         final Object? error = next.error;
-        if (error is AuthExpiredException) {
+        if (error is AuthExpiredException &&
+            ref.read(authProvider).status == AuthStatus.signedIn) {
           ref.read(authProvider.notifier).expired();
         }
       },
@@ -307,240 +489,77 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       },
     };
 
-    final Widget scaffold;
-    if (wide) {
-      scaffold = Scaffold(
-        body: Row(
-          children: <Widget>[
-            _desktopSidebar(),
-            Expanded(
-              child: _desktopWorkspace(path, runningUploads),
+    // 统一使用完整的安卓端抽屉与交互体验（无桌面宽屏特化分支）。
+    final double mobileTopPadding = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
+    final Widget scaffold = Scaffold(
+      key: _scaffoldKey,
+      extendBodyBehindAppBar: true,
+      drawerEdgeDragWidth: MediaQuery.sizeOf(context).width * 0.35,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: GlassSurface(
+          border: Border(
+            bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
+          ),
+          child: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.menu_rounded),
+              tooltip: '目录',
+              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
             ),
-          ],
-        ),
-      );
-    } else {
-      final double mobileTopPadding = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
-      scaffold = Scaffold(
-        extendBodyBehindAppBar: true,
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(kToolbarHeight),
-          child: GlassSurface(
-            border: Border(
-              bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant, width: 0.8),
-            ),
-            child: AppBar(
-              leading: Builder(
-                builder: (BuildContext context) => IconButton(
-                  icon: const Icon(Icons.menu_rounded),
-                  tooltip: '目录',
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                ),
+            title: Text(pathLabel(path)),
+            actions: <Widget>[
+              IconButton(
+                icon: const Icon(Icons.search_rounded),
+                tooltip: '搜索',
+                onPressed: _openSearch,
               ),
-              title: Text(pathLabel(path)),
-              actions: <Widget>[
-                if (path != '/')
-                  IconButton(
-                    icon: const Icon(Icons.arrow_upward_rounded),
-                    tooltip: '上一级',
-                    onPressed: _goUp,
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.search_rounded),
-                  tooltip: '搜索',
-                  onPressed: _openSearch,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  tooltip: '刷新',
-                  onPressed: _refresh,
-                ),
-                if (runningUploads > 0) _uploadQueueButton(runningUploads),
-                _moreMenu(compact: true),
-              ],
-            ),
+              if (runningUploads > 0) _uploadQueueButton(runningUploads),
+              _moreMenu(compact: true),
+            ],
           ),
         ),
-        drawer: _drawer(),
-        body: _content(wide: false, topPadding: mobileTopPadding),
-      );
-    }
-
-    return CallbackShortcuts(
-      bindings: shortcuts,
-      child: Focus(autofocus: true, child: scaffold),
-    );
-  }
-
-  /// 宽屏左侧 Finder 风格导航栏：品牌标识、目录树、底部用户与设置入口。
-  Widget _desktopSidebar() {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-    final VaultColors vault = context.vaultColors;
-    final String username = widget.user?.username ?? '已登录';
-
-    return Container(
-      width: 248,
-      decoration: BoxDecoration(
-        color: vault.sidebarBackground,
-        border: Border(
-          right: BorderSide(color: scheme.outlineVariant, width: 0.8),
-        ),
       ),
-      child: SafeArea(
-        right: false,
-        child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 14, 12),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[Color(0xFF2B8BFF), Color(0xFF005EC9)],
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.inventory_2_rounded, size: 17, color: Colors.white),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'NutVault',
-                    style: theme.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: _localSavedNavTile(closeDrawer: false),
-            ),
-            Divider(height: 0.8, thickness: 0.8, indent: 12, endIndent: 12, color: scheme.outlineVariant),
-            const Expanded(child: DirectoryTree()),
-            Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: <Widget>[
-                  CircleAvatar(
-                    radius: 14,
-                    backgroundColor: scheme.primary.withValues(alpha: 0.14),
-                    child: Text(
-                      username.isEmpty ? 'U' : username[0].toUpperCase(),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.primary),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      username,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: scheme.onSurface),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.settings_outlined, size: 19),
-                    tooltip: '设置',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _openSettings,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+      drawer: _drawer(),
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _horizontalDragDx = 0,
+        onHorizontalDragUpdate: (DragUpdateDetails details) {
+          _horizontalDragDx += details.delta.dx;
+        },
+        onHorizontalDragEnd: (DragEndDetails details) {
+          final double velocity = details.primaryVelocity ?? 0;
+          final double dx = _horizontalDragDx;
+          _horizontalDragDx = 0;
+          if (_scaffoldKey.currentState?.isDrawerOpen ?? false) return;
+          // 仅在明确向右滑动（位移 > 60px 或快速右滑且位移 > 24px）时打开左侧目录栏，减少误触。
+          if (dx > 60 || (velocity > 420 && dx > 24)) {
+            _scaffoldKey.currentState?.openDrawer();
+          }
+        },
+        onHorizontalDragCancel: () => _horizontalDragDx = 0,
+        child: _content(wide: false, topPadding: mobileTopPadding),
       ),
+      bottomNavigationBar: _selectedIds.isEmpty ? null : _selectionActionBar(),
     );
-  }
 
-  /// 宽屏右侧主工作区：内容穿透悬浮毛玻璃工具栏（Liquid Glass 分层）。
-  Widget _desktopWorkspace(String path, int runningUploads) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool isList = ref.watch(viewModeProvider) == BrowserViewMode.list;
-    const double barHeight = 56;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        _content(wide: true, topPadding: barHeight + 10),
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: barHeight,
-          child: GlassSurface(
-            border: Border(
-              bottom: BorderSide(color: scheme.outlineVariant, width: 0.8),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: <Widget>[
-                const Expanded(child: BreadcrumbsBar()),
-                const SizedBox(width: 12),
-                if (runningUploads > 0) ...<Widget>[
-                  _uploadQueueButton(runningUploads),
-                  const SizedBox(width: 4),
-                ],
-                _toolbarIconButton(
-                  icon: Icons.search_rounded,
-                  tooltip: '搜索',
-                  onPressed: _openSearch,
-                ),
-                _toolbarIconButton(
-                  icon: Icons.refresh_rounded,
-                  tooltip: '刷新',
-                  onPressed: _refresh,
-                ),
-                _sortButton(),
-                _toolbarIconButton(
-                  icon: isList ? Icons.grid_view : Icons.view_list,
-                  tooltip: '切换视图',
-                  onPressed: () => ref.read(viewModeProvider.notifier).toggle(),
-                ),
-                _moreMenu(compact: false),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                    textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                  ),
-                  onPressed: _pickAndUpload,
-                  icon: const Icon(Icons.upload_file_rounded, size: 17),
-                  label: const Text('上传'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _toolbarIconButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onPressed,
-  }) {
-    return IconButton(
-      icon: Icon(icon, size: 20),
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      onPressed: onPressed,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        _handleBack();
+      },
+      child: CallbackShortcuts(
+        bindings: shortcuts,
+        child: Focus(autofocus: true, child: scaffold),
+      ),
     );
   }
 
   Widget _uploadQueueButton(int runningUploads) {
     return IconButton(
       tooltip: '上传队列',
-      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
       onPressed: _openUploadPanel,
       icon: Badge(
         label: Text('$runningUploads'),
@@ -561,9 +580,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             break;
           case 'upload_folder':
             _pickFolderAndUpload();
-            break;
-          case 'download_dir':
-            _downloadCurrentDirectory();
             break;
           case 'toggle_view':
             ref.read(viewModeProvider.notifier).toggle();
@@ -615,10 +631,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
             value: 'upload_folder',
             child: _MenuEntry(icon: Icons.drive_folder_upload_rounded, label: '上传文件夹'),
           ),
-          const PopupMenuItem<String>(
-            value: 'download_dir',
-            child: _MenuEntry(icon: Icons.cloud_download_outlined, label: '下载当前目录'),
-          ),
         ],
         if (compact) ...<PopupMenuEntry<String>>[
           const PopupMenuDivider(),
@@ -663,7 +675,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                 child: const Icon(Icons.inventory_2_rounded, size: 19, color: Colors.white),
               ),
               title: Text('NutVault', style: Theme.of(context).textTheme.titleMedium),
-              subtitle: Text(widget.user?.username ?? ''),
+              subtitle: Text(widget.user?.username ?? '未登录（访客）'),
               trailing: IconButton(
                 icon: const Icon(Icons.settings_outlined),
                 tooltip: '设置',
@@ -674,76 +686,39 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
               ),
             ),
             Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-              child: _localSavedNavTile(closeDrawer: true),
-            ),
-            Divider(height: 0.8, thickness: 0.8, indent: 12, endIndent: 12, color: scheme.outlineVariant),
             Expanded(
-              child: DirectoryTree(onSelected: () => Navigator.of(context).pop()),
+              child: DirectoryTree(
+                onSelected: () => Navigator.of(context).pop(),
+                onOpenLocalSaved: _openLocalSaved,
+              ),
             ),
-            Divider(height: 0.8, thickness: 0.8, color: scheme.outlineVariant),
-            ListTile(
-              leading: Icon(Icons.logout_rounded, color: scheme.error),
-              title: Text('退出登录', style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
-              onTap: () async {
-                Navigator.of(context).pop();
-                await ref.read(authProvider.notifier).signOut();
-              },
-            ),
+            Divider(height: 0.5, thickness: 0.5, color: scheme.outlineVariant),
+            if (ref.watch(authProvider).status == AuthStatus.signedIn)
+              ListTile(
+                leading: Icon(Icons.logout_rounded, color: scheme.error),
+                title: Text('退出登录', style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
+                onTap: () async {
+                  Navigator.of(context).pop();
+                  await ref.read(authProvider.notifier).signOut();
+                },
+              )
+            else
+              ListTile(
+                leading: Icon(Icons.login_rounded, color: scheme.primary),
+                title: Text('前往登录', style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w500)),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  ref.read(authProvider.notifier).showLogin();
+                },
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _localSavedNavTile({required bool closeDrawer}) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final VaultColors vault = context.vaultColors;
-    final int savedCount = ref.watch(localSavedProvider).value?.length ?? 0;
-    return Material(
-      type: MaterialType.transparency,
-      child: ListTile(
-        dense: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        leading: SquircleIconBadge(
-          icon: Icons.lock_outline_rounded,
-          color: vault.archiveTint,
-          size: 26,
-          iconSize: 15,
-        ),
-        title: const Text('本地已保存', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-        trailing: savedCount > 0
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$savedCount',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.primary,
-                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-                  ),
-                ),
-              )
-            : Icon(Icons.chevron_right_rounded, size: 17, color: scheme.onSurfaceVariant),
-        onTap: () {
-          if (closeDrawer) Navigator.of(context).pop();
-          _openLocalSaved();
-        },
-      ),
-    );
-  }
-
   Widget _content({required bool wide, required double topPadding}) {
     final AsyncValue<ResourceListState> async = ref.watch(resourceListProvider);
-    final String path = ref.watch(currentPathProvider);
-    final List<SavedResource> savedItems = ref.watch(localSavedProvider).value ?? const <SavedResource>[];
-    final bool showSavedHeader = path == '/';
 
     return RefreshIndicator(
       edgeOffset: topPadding,
@@ -751,64 +726,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       child: async.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace _) => _errorView(error, topPadding: topPadding),
-        data: (ResourceListState data) {
-          if (!showSavedHeader) {
-            return _listView(data, topPadding: topPadding);
-          }
-          return Column(
-            children: <Widget>[
-              Padding(
-                padding: EdgeInsets.fromLTRB(16, topPadding + 4, 16, 4),
-                child: _localSavedHomeHeader(savedItems),
-              ),
-              Expanded(child: _listView(data, topPadding: 4)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  /// 主页顶部「本地已保存」标题入口：直达应用私有目录资源管理与批量导出。
-  Widget _localSavedHomeHeader(List<SavedResource> items) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final VaultColors vault = context.vaultColors;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: _openLocalSaved,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: scheme.outlineVariant, width: 0.8),
-        ),
-        child: Row(
-          children: <Widget>[
-            SquircleIconBadge(
-              icon: Icons.lock_outline_rounded,
-              color: vault.archiveTint,
-              size: 26,
-              iconSize: 15,
-            ),
-            const SizedBox(width: 10),
-            const Text('本地已保存', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                items.isEmpty ? '应用私有目录 · 暂无文件' : '${items.length} 个资源 · 仅本地私有可见',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: scheme.onSurfaceVariant,
-                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
-          ],
-        ),
+        data: (ResourceListState data) => _listView(data, topPadding: topPadding),
       ),
     );
   }
@@ -840,7 +758,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         Center(
           child: FilledButton(
             onPressed: expired
-                ? () => ref.read(authProvider.notifier).expired()
+                ? () => ref.read(authProvider.notifier).showLogin()
                 : () => ref.read(resourceListProvider.notifier).refresh(),
             child: Text(expired ? '重新登录' : '重试'),
           ),
@@ -898,8 +816,13 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
               ? ResourceListView(
                   items: data.items,
                   controller: _scroll,
+                  thumbnailUrl: api.thumbnailUrl,
+                  imageHeaders: headers,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
+                  selectedIds: _selectedIds,
+                  onToggleSelect: _toggleSelect,
+                  onLongPressItem: _toggleSelect,
                   topPadding: topPadding,
                 )
               : ResourceGridView(
@@ -909,6 +832,9 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                   imageHeaders: headers,
                   onOpenDir: _openDir,
                   onOpenFile: _openFile,
+                  selectedIds: _selectedIds,
+                  onToggleSelect: _toggleSelect,
+                  onLongPressItem: _toggleSelect,
                   topPadding: topPadding,
                 ),
         ),
@@ -938,48 +864,6 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     if (token == null || token.isEmpty) return const <String, String>{};
     return <String, String>{'Authorization': 'Bearer $token'};
   }
-
-  Widget _sortButton() {
-    final SortOption sort = ref.watch(sortProvider);
-
-    return PopupMenuButton<String>(
-      tooltip: '排序',
-      icon: const Icon(Icons.sort, size: 20),
-      onSelected: _applySort,
-      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-        _sortItem('name', '名称', sort),
-        _sortItem('modified', '修改时间', sort),
-        _sortItem('size', '大小', sort),
-      ],
-    );
-  }
-
-  PopupMenuItem<String> _sortItem(String field, String label, SortOption sort) {
-    final bool active = sort.field == field;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return PopupMenuItem<String>(
-      value: field,
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                color: active ? scheme.primary : scheme.onSurface,
-              ),
-            ),
-          ),
-          if (active)
-            Icon(
-              sort.ascending ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-              size: 16,
-              color: scheme.primary,
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _MenuEntry extends StatelessWidget {
@@ -1000,36 +884,46 @@ class _MenuEntry extends StatelessWidget {
   }
 }
 
-/// 整目录下载的进度对话框：先统计文件数，再逐个下载。
-class _DirectoryDownloadDialog extends StatelessWidget {
-  const _DirectoryDownloadDialog({required this.progress, required this.onCancel});
+/// 批量下载进度。
+class _BatchDownloadProgress {
+  const _BatchDownloadProgress({
+    required this.done,
+    required this.total,
+    required this.name,
+  });
 
-  final ValueNotifier<DirectoryDownloadProgress> progress;
+  final int done;
+  final int total;
+  final String name;
+}
+
+/// 批量下载进度对话框。
+class _BatchDownloadDialog extends StatelessWidget {
+  const _BatchDownloadDialog({required this.progress, required this.onCancel});
+
+  final ValueNotifier<_BatchDownloadProgress> progress;
   final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return AlertDialog(
-      title: const Text('下载目录'),
-      content: ValueListenableBuilder<DirectoryDownloadProgress>(
+      title: const Text('批量下载'),
+      content: ValueListenableBuilder<_BatchDownloadProgress>(
         valueListenable: progress,
-        builder: (BuildContext context, DirectoryDownloadProgress value, Widget? child) {
-          final bool counting = value.total <= 0;
+        builder: (BuildContext context, _BatchDownloadProgress value, Widget? child) {
+          final double? ratio = value.total <= 0 ? null : value.done / value.total;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               ClipRRect(
                 borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  minHeight: 6,
-                  value: counting ? null : value.done / value.total,
-                ),
+                child: LinearProgressIndicator(minHeight: 6, value: ratio),
               ),
               const SizedBox(height: 14),
               Text(
-                counting ? '正在统计文件…' : '${value.done} / ${value.total} 个文件',
+                '${value.done} / ${value.total} 个文件',
                 style: const TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w500,

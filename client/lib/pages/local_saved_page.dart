@@ -168,7 +168,15 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
     final int totalBytes = items.fold<int>(0, (int sum, SavedResource e) => sum + e.size);
     final bool allSelected = items.isNotEmpty && _selectedIds.length == items.length;
 
-    return Scaffold(
+    return PopScope(
+      canPop: _selectedIds.isEmpty,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        if (_selectedIds.isNotEmpty) {
+          setState(() => _selectedIds.clear());
+        }
+      },
+      child: Scaffold(
       extendBodyBehindAppBar: true,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(kToolbarHeight),
@@ -310,6 +318,7 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
                 ),
               ),
             ),
+      ),
     );
   }
 
@@ -324,7 +333,6 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
           Checkbox(
             value: selected,
             onChanged: _busy ? null : (_) => _toggleItem(item.id),
-            visualDensity: VisualDensity.compact,
           ),
           SquircleIconBadge(
             icon: _iconForKind(item.kind),

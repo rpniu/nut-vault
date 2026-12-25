@@ -117,8 +117,9 @@ Future<void> pumpVideo(
   WidgetTester tester,
   ApiService api,
   Prefs prefs,
-  FakePlaybackPlatform platform,
-) async {
+  FakePlaybackPlatform platform, {
+  bool autoPlay = false,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -126,7 +127,13 @@ Future<void> pumpVideo(
         apiServiceProvider.overrideWithValue(api),
       ],
       child: MaterialApp(
-        home: Scaffold(body: VideoPreview(resource: makeVideo(), platform: platform)),
+        home: Scaffold(
+          body: VideoPreview(
+            resource: makeVideo(),
+            platform: platform,
+            autoPlay: autoPlay,
+          ),
+        ),
       ),
     ),
   );

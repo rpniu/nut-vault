@@ -204,21 +204,21 @@ class _TaskRow extends ConsumerWidget {
             IconButton(
               icon: const Icon(Icons.close_rounded, size: 18),
               tooltip: '取消',
-              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               onPressed: () => queue.cancel(task.id),
             )
           else if (failed || canceled)
             IconButton(
               icon: const Icon(Icons.refresh_rounded, size: 18),
               tooltip: '重试',
-              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               onPressed: () => queue.retry(task.id),
             )
           else
             IconButton(
               icon: const Icon(Icons.clear_rounded, size: 18),
               tooltip: '从列表移除',
-              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
               onPressed: () => queue.remove(task.id),
             ),
         ],

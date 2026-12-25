@@ -35,6 +35,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   late List<Resource> _items;
   late PageController _controller;
   late int _index;
+  final ValueNotifier<int> _exitFullscreenTick = ValueNotifier<int>(0);
   bool _chromeVisible = true;
   bool _fullscreen = false;
   bool _downloading = false;
@@ -59,6 +60,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
 
   @override
   void dispose() {
+    _exitFullscreenTick.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -248,7 +250,15 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool showBar = _chromeVisible && !_fullscreen;
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_fullscreen,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        if (_fullscreen) {
+          _exitFullscreenTick.value++;
+        }
+      },
+      child: Scaffold(
       backgroundColor: isImage ? Colors.black : scheme.surface,
       extendBodyBehindAppBar: isImage,
       appBar: showBar
@@ -273,7 +283,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                               color: isImage ? Colors.white : scheme.onSurface,
                             ),
                             tooltip: '返回',
-                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                             onPressed: () => Navigator.of(context).maybePop(),
                           ),
                           const SizedBox(width: 4),
@@ -296,7 +306,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                                 Text(
                                   '${_index + 1} / ${_items.length}',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     color: isImage ? Colors.white70 : scheme.onSurfaceVariant,
                                     fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                                   ),
@@ -328,7 +338,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                                   color: isImage ? Colors.white : scheme.onSurface,
                                 ),
                                 tooltip: '保存到指定目录',
-                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                                 onPressed: _downloadToDirectory,
                               ),
                             IconButton(
@@ -338,7 +348,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                                 color: isImage ? Colors.white : scheme.onSurface,
                               ),
                               tooltip: '下载',
-                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                               onPressed: _downloadPressed,
                             ),
                           ],
@@ -359,6 +369,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
           return _buildPreview(resource);
         },
       ),
+      ),
     );
   }
 
@@ -370,7 +381,11 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
       return TextPreview(resource: resource);
     }
     if (resource.kind == 'video') {
-      return VideoPreview(resource: resource, onFullscreenChanged: _onFullscreenChanged);
+      return VideoPreview(
+        resource: resource,
+        onFullscreenChanged: _onFullscreenChanged,
+        exitFullscreenSignal: _exitFullscreenTick,
+      );
     }
     if (resource.kind == 'audio') {
       return AudioPreview(resource: resource);

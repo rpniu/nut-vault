@@ -64,7 +64,7 @@ ApiService buildBrowserApi(
 }
 
 Future<void> pumpBrowser(WidgetTester tester, ApiService api, Prefs prefs) async {
-  tester.view.physicalSize = const Size(1600, 1000);
+  tester.view.physicalSize = const Size(412, 915);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(() {
     tester.view.resetPhysicalSize();
@@ -89,29 +89,30 @@ Future<void> pumpBrowser(WidgetTester tester, ApiService api, Prefs prefs) async
 }
 
 void main() {
-  testWidgets('宽屏显示目录树与文件列表，可进入子目录', (WidgetTester tester) async {
+  testWidgets('统一安卓布局显示文件列表，可进入子目录且顶栏无上一级图标', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final ApiService api = buildBrowserApi(prefs, <String>[]);
 
     await pumpBrowser(tester, api, prefs);
 
     // 列表视图显示目录与文件。
-    expect(find.text('素材/'), findsWidgets);
+    expect(find.text('素材/'), findsOneWidget);
     expect(find.text('a.txt'), findsOneWidget);
 
     // 点击目录进入。
-    await tester.tap(find.text('素材/').first);
+    await tester.tap(find.text('素材/'));
     await tester.pump();
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
     expect(find.text('inner.png'), findsOneWidget);
-    // 面包屑出现当前目录。
-    expect(find.widgetWithText(TextButton, '素材'), findsWidgets);
+    // 顶栏标题更新为当前目录，且不再显示上一级箭头图标。
+    expect(find.widgetWithText(AppBar, '素材'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
   });
 
-  testWidgets('视图切换到网格', (WidgetTester tester) async {
+  testWidgets('更多菜单可切换视图到网格', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final ApiService api = buildBrowserApi(prefs, <String>[]);
 
@@ -119,7 +120,9 @@ void main() {
     expect(find.byType(ListView), findsWidgets);
     expect(find.byType(GridView), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.grid_view));
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('网格视图'));
     await tester.pump();
 
     expect(find.byType(GridView), findsOneWidget);
@@ -159,7 +162,7 @@ void main() {
     expect(find.byIcon(Icons.play_arrow), findsOneWidget);
   });
 
-  testWidgets('切换排序字段会按新参数重新请求', (WidgetTester tester) async {
+  testWidgets('更多菜单切换排序字段会按新参数重新请求', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final List<String> sorts = <String>[];
     final ApiService api = buildBrowserApi(prefs, sorts);
@@ -168,9 +171,9 @@ void main() {
     expect(sorts, isNotEmpty);
     expect(sorts.last, 'name');
 
-    await tester.tap(find.byIcon(Icons.sort));
+    await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('大小').last);
+    await tester.tap(find.text('按大小排序'));
     await tester.pump();
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
@@ -179,28 +182,33 @@ void main() {
     expect(sorts.last, 'size');
   });
 
-  testWidgets('面包屑可回到根目录', (WidgetTester tester) async {
+  testWidgets('双层返回回到上一次目录，根目录首次返回提示退出', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final ApiService api = buildBrowserApi(prefs, <String>[]);
 
     await pumpBrowser(tester, api, prefs);
-    await tester.tap(find.text('素材/').first);
+    await tester.tap(find.text('素材/'));
     await tester.pump();
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.text('inner.png'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, '根目录'));
+    // 第一次返回回到上一次浏览的根目录。
+    await tester.binding.handlePopRoute();
     await tester.pump();
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-
     expect(find.text('a.txt'), findsOneWidget);
+
+    // 根目录再次返回，提示再按一次退出应用。
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('再按一次返回退出应用'), findsOneWidget);
   });
 
-  testWidgets('顶栏刷新按钮重新加载当前目录与目录树', (WidgetTester tester) async {
+  testWidgets('下拉刷新重新加载当前目录与目录树', (WidgetTester tester) async {
     final Prefs prefs = await buildTestPrefs();
     final List<int> rootRequestLimits = <int>[];
     String fileName = 'a.txt';
@@ -216,16 +224,25 @@ void main() {
 
     fileName = 'b.txt';
     rootRequestLimits.clear();
-    await tester.tap(find.byTooltip('刷新'));
+    final RefreshIndicator indicator =
+        tester.widget<RefreshIndicator>(find.byType(RefreshIndicator));
+    final Future<void> refresh = indicator.onRefresh();
     await tester.pump();
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
+    await refresh;
 
     expect(find.text('b.txt'), findsOneWidget);
     expect(find.text('a.txt'), findsNothing);
-    // 50 来自当前目录列表，200 来自目录树；两者都应恰好重新请求一次。
+    // 50 来自当前目录列表刷新；打开抽屉后目录树会重新请求（limit 200）。
     expect(rootRequestLimits.where((int limit) => limit == 50), hasLength(1));
+
+    await tester.tap(find.byTooltip('目录'));
+    // 目录树加载时有无限旋转的进度指示器，不能用 pumpAndSettle 等待。
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(rootRequestLimits.where((int limit) => limit == 200), hasLength(1));
   });
 }
