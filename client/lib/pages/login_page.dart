@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/theme.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
+import '../services/app_lifecycle.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
 import '../widgets/glass_surface.dart';
@@ -95,7 +96,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _showToast('再按一次返回退出应用', success: true);
       return;
     }
-    SystemNavigator.pop();
+    unawaited(exitToBackground());
   }
 
   /// 校验并规范化服务端地址，非法时返回 null。

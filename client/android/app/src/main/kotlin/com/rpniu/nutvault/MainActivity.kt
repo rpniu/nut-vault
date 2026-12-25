@@ -157,6 +157,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "moveToBackground" -> {
+                result.success(moveTaskToBack(true))
+            }
+
             else -> result.notImplemented()
         }
     }

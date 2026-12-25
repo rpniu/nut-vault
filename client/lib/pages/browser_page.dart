@@ -11,6 +11,7 @@ import '../format/display.dart';
 import '../models/resource.dart';
 import '../models/upload_task.dart';
 import '../services/api_service.dart';
+import '../services/app_lifecycle.dart';
 import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
 import '../services/download_service.dart';
@@ -118,7 +119,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
         );
       return;
     }
-    SystemNavigator.pop();
+    unawaited(exitToBackground());
   }
 
   /// 顶栏按钮与下拉手势共用同一入口，确保目录内容和目录树同步更新。
@@ -488,7 +489,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
 
     final Widget scaffold = Scaffold(
       key: _scaffoldKey,
-      drawerEdgeDragWidth: MediaQuery.sizeOf(context).width * 0.35,
+      drawerEdgeDragWidth: MediaQuery.sizeOf(context).width * 0.45,
       appBar: selecting
           ? AppBar(
               backgroundColor: scheme.secondaryContainer,
@@ -552,8 +553,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           final double dx = _horizontalDragDx;
           _horizontalDragDx = 0;
           if (_scaffoldKey.currentState?.isDrawerOpen ?? false) return;
-          // 仅在明确向右滑动（位移 > 60px 或快速右滑且位移 > 24px）时打开左侧目录栏，减少误触。
-          if (dx > 60 || (velocity > 420 && dx > 24)) {
+          // 降低右滑呼出抽屉的距离与速度阈值（位移 > 32px 或轻快右滑且位移 > 12px），提升灵敏度。
+          if (dx > 32 || (velocity > 220 && dx > 12)) {
             _scaffoldKey.currentState?.openDrawer();
           }
         },
