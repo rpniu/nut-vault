@@ -7,7 +7,6 @@ import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/download_service.dart';
-import '../services/local_directory.dart';
 import '../services/local_saved_providers.dart';
 import '../services/providers.dart';
 import '../widgets/glass_surface.dart';
@@ -159,48 +158,6 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     );
   }
 
-  /// 保存到用户指定的本地目录：桌面按路径写入，Android 写入授权的目录树。
-  Future<void> _downloadToDirectory() async {
-    if (_downloading) return;
-
-    final DownloadDirectory? target;
-    try {
-      target = await pickDownloadDirectory();
-    } on UnsupportedError catch (err) {
-      _notify('$err');
-      return;
-    }
-    if (target == null || !mounted) return;
-
-    final Resource resource = _items[_index];
-    final ApiService api = ref.read(apiServiceProvider);
-    setState(() {
-      _downloading = true;
-      _downloadProgress = 0;
-    });
-
-    try {
-      final String location = await target.saveFile(
-        dio: api.dio,
-        url: api.fileUrl(resource.id),
-        fileName: resource.name,
-        relativeDir: '',
-        mime: mimeOf(resource.name),
-        onProgress: (int received, int total) {
-          if (!mounted || total <= 0) return;
-          setState(() => _downloadProgress = received / total);
-        },
-      );
-      if (mounted) _notify('已保存到 $location');
-    } on ApiException catch (err) {
-      if (mounted) _notify(err.message);
-    } catch (err) {
-      if (mounted) _notify('下载失败：$err');
-    } finally {
-      if (mounted) setState(() => _downloading = false);
-    }
-  }
-
   Future<void> _download(DownloadTarget target) async {
     final Resource resource = _items[_index];
     setState(() {
@@ -329,18 +286,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                                 ),
                               ),
                             )
-                          else ...<Widget>[
-                            if (supportsDirectoryTransfer)
-                              IconButton(
-                                icon: Icon(
-                                  Icons.folder_open_outlined,
-                                  size: 20,
-                                  color: isImage ? Colors.white : scheme.onSurface,
-                                ),
-                                tooltip: '保存到指定目录',
-                                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                                onPressed: _downloadToDirectory,
-                              ),
+                          else
                             IconButton(
                               icon: Icon(
                                 Icons.download_rounded,
@@ -351,7 +297,6 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                               onPressed: _downloadPressed,
                             ),
-                          ],
                         ],
                       ),
                     ),
