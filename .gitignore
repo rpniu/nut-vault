@@ -5,6 +5,7 @@ uploads/
 .pending/
 .uploads/
 .thumbs/
+.idea/
 
 # 元数据库目录被单独配置到仓库内时使用（默认在 data/meta/，已被 data/ 覆盖）；
 # 含用户哈希与令牌哈希，不入库

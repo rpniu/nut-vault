@@ -48,6 +48,7 @@ NutVault：Go 服务端（内嵌 Vue 3 管理页）+ Flutter 客户端。接口�
 - 每张任务卡一个原子提交，提交后可构建、测试通过。信息 `类型: 简述`，类型限 feat / fix / refactor / perf / test / docs / style / build / ci / chore，简述不超过 50 字符且不以句号结尾；正文写为什么改，不重复 diff。
 - `main` 只用 merge；禁止 rebase、amend、reset 改写已推送历史，撤回用 `git revert`；个人分支强推必须带 `--force-with-lease --force-if-includes`。
 - 提交前跑 `git status` 与 `git diff --staged` 核对，提交后用 `git show --stat` 复核入库面与申报面一致；不提交密钥、调试残留与无关文件。
+- 每次功能更新、修复或重要改动必须同步记录到 `CHANGELOG.md`（按版本分节，供发布流程 `scripts/extract_changelog.py` 提取）。
 
 ## 6. 深入阅读
 
