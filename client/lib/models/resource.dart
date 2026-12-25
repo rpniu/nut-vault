@@ -155,7 +155,6 @@ class AuthTokens {
 class ServerHealth {
   const ServerHealth({
     required this.status,
-    required this.version,
     required this.resourceCount,
     required this.pendingCount,
     required this.maxUploadBytes,
@@ -163,7 +162,6 @@ class ServerHealth {
   });
 
   final String status;
-  final String version;
   final int resourceCount;
   final int pendingCount;
   final int maxUploadBytes;
@@ -172,7 +170,6 @@ class ServerHealth {
   factory ServerHealth.fromJson(Map<String, dynamic> json) {
     return ServerHealth(
       status: json['status'] as String? ?? '',
-      version: json['version'] as String? ?? '',
       resourceCount: (json['resource_count'] as num?)?.toInt() ?? 0,
       pendingCount: (json['pending_count'] as num?)?.toInt() ?? 0,
       maxUploadBytes: (json['max_upload_bytes'] as num?)?.toInt() ?? 0,

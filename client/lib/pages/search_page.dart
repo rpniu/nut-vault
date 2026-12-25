@@ -7,6 +7,7 @@ import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
+import '../services/auth_providers.dart';
 import '../services/browser_providers.dart';
 import '../services/search_providers.dart';
 import '../widgets/glass_surface.dart';
@@ -230,9 +231,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         Center(
           child: FilledButton(
             onPressed: expired
-                ? () => Navigator.of(context).pop()
+                ? () {
+                    Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
+                    ref.read(authProvider.notifier).showLogin();
+                  }
                 : () => ref.invalidate(searchResultsProvider),
-            child: Text(expired ? '返回' : '重试'),
+            child: Text(expired ? '重新登录' : '重试'),
           ),
         ),
       ],

@@ -22,11 +22,22 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
   final TextEditingController _newController = TextEditingController();
   final TextEditingController _confirmController = TextEditingController();
 
+  final FocusNode _oldFocus = FocusNode();
+  final FocusNode _newFocus = FocusNode();
+  final FocusNode _confirmFocus = FocusNode();
+
+  bool _obscureOld = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+
   String? _error;
   bool _submitting = false;
 
   @override
   void dispose() {
+    _oldFocus.dispose();
+    _newFocus.dispose();
+    _confirmFocus.dispose();
     _oldController.dispose();
     _newController.dispose();
     _confirmController.dispose();
@@ -147,35 +158,65 @@ class _ChangePasswordPageState extends ConsumerState<ChangePasswordPage> {
                           children: <Widget>[
                             TextField(
                               controller: _oldController,
-                              decoration: const InputDecoration(
+                              focusNode: _oldFocus,
+                              decoration: InputDecoration(
                                 labelText: '当前密码',
-                                prefixIcon: Icon(Icons.lock_outline_rounded, size: 19),
+                                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscureOld ? '显示密码' : '隐藏密码',
+                                  icon: Icon(
+                                    _obscureOld ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () => setState(() => _obscureOld = !_obscureOld),
+                                ),
                               ),
-                              obscureText: true,
+                              obscureText: _obscureOld,
                               textInputAction: TextInputAction.next,
-                              enabled: !_submitting,
+                              onSubmitted: (_) => _newFocus.requestFocus(),
+                              readOnly: _submitting,
                             ),
                             const SizedBox(height: 12),
                             TextField(
                               controller: _newController,
-                              decoration: const InputDecoration(
+                              focusNode: _newFocus,
+                              decoration: InputDecoration(
                                 labelText: '新密码',
-                                prefixIcon: Icon(Icons.key_rounded, size: 19),
+                                prefixIcon: const Icon(Icons.key_rounded, size: 19),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscureNew ? '显示密码' : '隐藏密码',
+                                  icon: Icon(
+                                    _obscureNew ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () => setState(() => _obscureNew = !_obscureNew),
+                                ),
                               ),
-                              obscureText: true,
+                              obscureText: _obscureNew,
                               textInputAction: TextInputAction.next,
-                              enabled: !_submitting,
+                              onSubmitted: (_) => _confirmFocus.requestFocus(),
+                              readOnly: _submitting,
                             ),
                             const SizedBox(height: 12),
                             TextField(
                               controller: _confirmController,
-                              decoration: const InputDecoration(
+                              focusNode: _confirmFocus,
+                              decoration: InputDecoration(
                                 labelText: '确认新密码',
-                                prefixIcon: Icon(Icons.check_circle_outline_rounded, size: 19),
+                                prefixIcon: const Icon(Icons.check_circle_outline_rounded, size: 19),
+                                suffixIcon: IconButton(
+                                  tooltip: _obscureConfirm ? '显示密码' : '隐藏密码',
+                                  icon: Icon(
+                                    _obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                    size: 19,
+                                  ),
+                                  onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                                ),
                               ),
-                              obscureText: true,
+                              obscureText: _obscureConfirm,
+                              textInputAction: TextInputAction.done,
                               onSubmitted: (_) => _submit(),
-                              enabled: !_submitting,
+                              readOnly: _submitting,
                             ),
                             if (_error != null) ...<Widget>[
                               const SizedBox(height: 12),

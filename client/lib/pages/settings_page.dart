@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../core/constants.dart';
 import '../core/theme.dart';
 import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
+import '../services/app_info_provider.dart';
 import '../services/auth_providers.dart';
 import '../services/local_saved_providers.dart';
 import '../services/local_saved_service.dart';
@@ -13,9 +13,10 @@ import '../services/providers.dart';
 import '../services/update_providers.dart';
 import '../services/update_service.dart';
 import '../widgets/glass_surface.dart';
+import '../widgets/simple_markdown.dart';
 import 'local_saved_page.dart';
 
-/// 设置页：Apple Inset Grouped 风格，包含服务端地址、外观主题、本地已保存、版本更新与退出登录（决策 58、61）。
+/// 设置页：Apple Inset Grouped 风格，包含服务端地址展示与测试、外观主题、本地已保存、版本更新与退出登录（决策 58、61）。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -24,7 +25,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  late final TextEditingController _serverController;
   String? _message;
   bool _testing = false;
   ServerHealth? _health;
@@ -32,14 +32,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    _serverController = TextEditingController(text: ref.read(prefsProvider).serverUrl);
     Future.microtask(_loadHealth);
-  }
-
-  @override
-  void dispose() {
-    _serverController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadHealth() async {
@@ -49,34 +42,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } on ApiException {
       // 连接失败不打扰用户，测试连接按钮会给出原因。
     }
-  }
-
-  Future<void> _saveServerUrl() async {
-    final String raw = _serverController.text.trim();
-    final Uri? uri = Uri.tryParse(raw);
-    if (uri == null || !uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      setState(() => _message = '请填写以 http:// 或 https:// 开头的地址');
-      return;
-    }
-
-    final String url = ApiService.normalizeBaseUrl(raw);
-    final bool changed = url != ApiService.normalizeBaseUrl(ref.read(prefsProvider).serverUrl);
-    if (changed) {
-      // 地址换了就不再沿用旧登录态：保存后立刻发出的请求会把旧令牌发到新主机。
-      // 先对旧地址发登出，再切换地址。
-      await ref.read(authProvider.notifier).signOut();
-    }
-    await ref.read(prefsProvider).setServerUrl(url);
-    ref.read(apiServiceProvider).updateServerUrl(url);
-    if (!mounted) return;
-
-    setState(() {
-      _message = changed ? '地址已保存，请重新登录' : '地址已保存';
-      _serverController.text = url;
-    });
-    await _loadHealth();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('服务端地址已保存')));
   }
 
   Future<void> _testConnection() async {
@@ -89,7 +54,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (!mounted) return;
       setState(() {
         _health = health;
-        _message = '连接成功：服务端 ${health.version}';
+        _message = '连接成功';
       });
     } on ApiException catch (err) {
       if (!mounted) return;
@@ -133,6 +98,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
     final ThemeMode mode = ref.watch(themeModeProvider);
+    final AuthState auth = ref.watch(authProvider);
+    final String serverUrl = ref.watch(prefsProvider).serverUrl;
     final UpdateState updateState = ref.watch(updateControllerProvider);
     final UpdateController updateController = ref.read(updateControllerProvider.notifier);
     final String? ignoredVersion = ref.watch(ignoredUpdateVersionProvider);
@@ -140,8 +107,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final List<SavedResource> savedItems = savedAsync.value ?? const <SavedResource>[];
     final int savedBytes = savedItems.fold<int>(0, (int sum, SavedResource e) => sum + e.size);
 
-    final bool isOk = (_message?.startsWith('连接成功') ?? false) || _message == '地址已保存';
-    final bool isDevBuild = kAppVersion == '0.0.0-dev' || kAppVersion.endsWith('-dev');
+    final AppInfo appInfo = ref.watch(appInfoProvider);
+    final bool isOk = _message?.startsWith('连接成功') ?? false;
+    final bool isDevBuild = appInfo.isDevBuild;
     final UpdateCheckResult? updateResult = updateState.result;
     final bool isCurrentIgnored = updateResult?.hasUpdate == true &&
         ignoredVersion != null &&
@@ -183,28 +151,53 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           const Spacer(),
                           if (_health != null)
                             StatusPill(
-                              label: '在线 · ${_health!.version}',
+                              label: '在线',
                               color: vault.success,
                               icon: Icons.circle,
                             ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _serverController,
-                        keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(labelText: '地址'),
+                      const SizedBox(height: 12),
+                      // 只读展示当前服务端地址，避免误导用户以为在此处修改；修改统一收口到登录页。
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: scheme.outlineVariant, width: 0.8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            SelectableText(
+                              serverUrl,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: scheme.onSurface,
+                                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '如需修改连接地址，请退出后在登录页重新设置',
+                              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: <Widget>[
-                          FilledButton(onPressed: _saveServerUrl, child: const Text('保存')),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: _testing ? null : _testConnection,
-                            child: Text(_testing ? '测试中…' : '测试连接'),
-                          ),
-                        ],
+                      OutlinedButton.icon(
+                        onPressed: _testing ? null : _testConnection,
+                        icon: _testing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.wifi_tethering_rounded, size: 17),
+                        label: Text(_testing ? '测试中…' : '测试连接'),
                       ),
                       if (_message != null) ...<Widget>[
                         const SizedBox(height: 10),
@@ -244,7 +237,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         children: <Widget>[
                           SquircleIconBadge(
                             icon: Icons.brightness_6_rounded,
-                            color: vault.videoTint,
+                            color: scheme.primary,
                             size: 32,
                             iconSize: 17,
                           ),
@@ -275,7 +268,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 child: ListTile(
                   leading: SquircleIconBadge(
                     icon: Icons.lock_outline_rounded,
-                    color: vault.archiveTint,
+                    color: scheme.onSurfaceVariant,
                     size: 32,
                     iconSize: 17,
                   ),
@@ -308,7 +301,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         children: <Widget>[
                           SquircleIconBadge(
                             icon: Icons.system_update_rounded,
-                            color: vault.textTint,
+                            color: scheme.primary,
                             size: 32,
                             iconSize: 17,
                           ),
@@ -319,9 +312,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               children: <Widget>[
                                 const Text('客户端版本', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                                 Text(
-                                  kAppBuildNumber != '0'
-                                      ? 'v$kAppVersion (#$kAppBuildNumber) · GitHub Releases'
-                                      : 'v$kAppVersion · GitHub Releases',
+                                  appInfo.buildNumber != '0'
+                                      ? 'v${appInfo.version} (#${appInfo.buildNumber}) · GitHub Releases'
+                                      : 'v${appInfo.version} · GitHub Releases',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: scheme.onSurfaceVariant,
@@ -358,8 +351,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       if (isDevBuild) ...<Widget>[
                         const SizedBox(height: 10),
                         Text(
-                          '当前为本地开发构建（$kAppVersion），仍可正常测试更新检查与下载流程。',
-                          style: TextStyle(fontSize: 12, color: vault.archiveTint, height: 1.4),
+                          '当前为本地开发构建（${appInfo.version}），仍可正常测试更新检查与下载流程。',
+                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.4),
                         ),
                       ],
                       if (updateResult?.hasUpdate == true) ...<Widget>[
@@ -392,11 +385,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               if (updateResult.release.body.trim().isNotEmpty) ...<Widget>[
                                 const SizedBox(height: 8),
                                 ConstrainedBox(
-                                  constraints: const BoxConstraints(maxHeight: 120),
+                                  constraints: const BoxConstraints(maxHeight: 160),
                                   child: SingleChildScrollView(
-                                    child: Text(
-                                      updateResult.release.body.trim(),
-                                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.45),
+                                    child: SimpleMarkdown(
+                                      data: updateResult.release.body.trim(),
+                                      fontSize: 12.5,
                                     ),
                                   ),
                                 ),
@@ -427,56 +420,66 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: <Widget>[
-                          if (updateState.downloading)
-                            OutlinedButton.icon(
-                              onPressed: updateController.cancelDownload,
-                              icon: const Icon(Icons.close_rounded, size: 17),
-                              label: const Text('取消下载'),
-                            )
-                          else ...<Widget>[
-                            OutlinedButton.icon(
-                              onPressed: updateState.checking ? null : updateController.checkManually,
-                              icon: updateState.checking
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
-                                    )
-                                  : const Icon(Icons.refresh_rounded, size: 17),
-                              label: Text(updateState.checking ? '检查中…' : '检查更新'),
+                      // 第一排：检查更新与忽略版本同行、同配色（OutlinedButton）。
+                      if (updateState.downloading)
+                        OutlinedButton.icon(
+                          onPressed: updateController.cancelDownload,
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                          label: const Text('取消下载'),
+                        )
+                      else ...<Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: updateState.checking ? null : updateController.checkManually,
+                                icon: updateState.checking
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.refresh_rounded, size: 17),
+                                label: Text(updateState.checking ? '检查中…' : '检查更新'),
+                              ),
                             ),
-                            if (updateResult?.hasUpdate == true && updateResult?.asset != null)
-                              FilledButton.icon(
-                                onPressed: updateController.startDownload,
-                                icon: const Icon(Icons.download_rounded, size: 17),
-                                label: const Text('下载更新'),
-                              ),
-                            if (updateResult?.hasUpdate == true)
-                              TextButton.icon(
-                                onPressed: () => isCurrentIgnored
-                                    ? updateController.clearIgnoredVersion()
-                                    : updateController.ignoreVersion(updateResult!.release.version),
-                                icon: Icon(
-                                  isCurrentIgnored
-                                      ? Icons.notifications_active_outlined
-                                      : Icons.notifications_off_outlined,
-                                  size: 17,
+                            if (updateResult?.hasUpdate == true) ...<Widget>[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => isCurrentIgnored
+                                      ? updateController.clearIgnoredVersion()
+                                      : updateController.ignoreVersion(updateResult!.release.version),
+                                  icon: Icon(
+                                    isCurrentIgnored
+                                        ? Icons.notifications_active_outlined
+                                        : Icons.notifications_off_outlined,
+                                    size: 17,
+                                  ),
+                                  label: Text(isCurrentIgnored ? '取消忽略' : '忽略更新'),
                                 ),
-                                label: Text(isCurrentIgnored ? '取消忽略' : '忽略此版本'),
                               ),
-                            if (updateState.savedPath != null)
-                              FilledButton.tonalIcon(
-                                onPressed: updateController.openSavedLocation,
-                                icon: const Icon(Icons.folder_open_rounded, size: 17),
-                                label: const Text('一键打开'),
-                              ),
+                            ],
                           ],
+                        ),
+                        // 第二排：下载更新单独占一行（FilledButton 主色强调）。
+                        if (updateResult?.hasUpdate == true && updateResult?.asset != null) ...<Widget>[
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            onPressed: updateController.startDownload,
+                            icon: const Icon(Icons.download_rounded, size: 17),
+                            label: const Text('下载更新'),
+                          ),
                         ],
-                      ),
+                        if (updateState.savedPath != null) ...<Widget>[
+                          const SizedBox(height: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: updateController.openSavedLocation,
+                            icon: const Icon(Icons.folder_open_rounded, size: 17),
+                            label: const Text('一键打开'),
+                          ),
+                        ],
+                      ],
                       if (updateState.message != null) ...<Widget>[
                         const SizedBox(height: 10),
                         Text(
@@ -500,22 +503,48 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               const SizedBox(height: 20),
               _sectionHeader('账号'),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  leading: SquircleIconBadge(
-                    icon: Icons.logout_rounded,
-                    color: scheme.error,
-                    size: 32,
-                    iconSize: 17,
+              if (auth.status == AuthStatus.signedIn)
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    leading: SquircleIconBadge(
+                      icon: Icons.logout_rounded,
+                      color: scheme.error,
+                      size: 32,
+                      iconSize: 17,
+                    ),
+                    title: Text(
+                      '退出登录',
+                      style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    onTap: _signOut,
                   ),
-                  title: Text(
-                    '退出登录',
-                    style: TextStyle(color: scheme.error, fontWeight: FontWeight.w600, fontSize: 15),
+                )
+              else
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    leading: SquircleIconBadge(
+                      icon: Icons.login_rounded,
+                      color: scheme.primary,
+                      size: 32,
+                      iconSize: 17,
+                    ),
+                    title: Text(
+                      '前往登录',
+                      style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600, fontSize: 15),
+                    ),
+                    subtitle: Text(
+                      '登录后可访问服务端资源',
+                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () {
+                      Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
+                      ref.read(authProvider.notifier).showLogin();
+                    },
                   ),
-                  onTap: _signOut,
                 ),
-              ),
             ],
           ),
         ),

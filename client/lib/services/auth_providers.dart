@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/prefs.dart';
 import '../models/resource.dart';
 import 'api_service.dart';
+import 'browser_providers.dart';
 import 'providers.dart';
 
 /// 登录态。
@@ -13,6 +14,9 @@ enum AuthStatus {
 
   /// 未登录。
   signedOut,
+
+  /// 已跳过登录，先浏览内部功能。
+  guest,
 
   /// 已登录。
   signedIn,
@@ -40,32 +44,66 @@ class AuthNotifier extends Notifier<AuthState> {
       return;
     }
 
+    final User? cached = prefs.user;
+    if (cached != null) {
+      // 有缓存用户信息时立即乐观进入，避免服务端断联或慢网络时在启动页长时间转圈。
+      state = AuthState(AuthStatus.signedIn, user: cached);
+      try {
+        final User user = await ref.read(apiServiceProvider).me();
+        if (state.status == AuthStatus.signedIn &&
+            (user.id != cached.id ||
+                user.username != cached.username ||
+                user.role != cached.role ||
+                user.mustChangePassword != cached.mustChangePassword)) {
+          state = AuthState(AuthStatus.signedIn, user: user);
+        }
+      } on AuthExpiredException {
+        if (state.status == AuthStatus.signedIn) {
+          state = const AuthState(AuthStatus.signedOut);
+        }
+      } on ApiException {
+        // 离线或超时时保留当前缓存用户状态。
+      }
+      return;
+    }
+
     try {
       final User user = await ref.read(apiServiceProvider).me();
       state = AuthState(AuthStatus.signedIn, user: user);
     } on AuthExpiredException {
       state = const AuthState(AuthStatus.signedOut);
     } on ApiException {
-      final User? cached = prefs.user;
-      state = cached == null
-          ? const AuthState(AuthStatus.signedOut)
-          : AuthState(AuthStatus.signedIn, user: cached);
+      state = const AuthState(AuthStatus.signedOut);
     }
   }
 
-  /// 登录成功后由登录页调用。
+  /// 登录成功后由登录页调用，同时强制刷新资源列表与目录树，避免残留「登录已过期」错误态。
   void signedIn(User user) {
     state = AuthState(AuthStatus.signedIn, user: user);
+    ref.invalidate(resourceListProvider);
+    ref.invalidate(directoryChildrenProvider);
+  }
+
+  /// 跳过登录，先进入内部界面浏览。
+  void continueAsGuest() {
+    state = const AuthState(AuthStatus.guest);
+  }
+
+  /// 跳转到登录页（不区分访客/已登录状态）。
+  void showLogin() {
+    state = const AuthState(AuthStatus.signedOut);
   }
 
   /// 退出登录并清空本地令牌。
   Future<void> signOut() async {
     await ref.read(apiServiceProvider).logout();
+    ref.read(currentPathProvider.notifier).reset();
     state = const AuthState(AuthStatus.signedOut);
   }
 
-  /// 登录过期（接口层抛出）时回到登录页。
+  /// 登录过期（接口层抛出）时回到登录页；访客态保持当前页面，由界面提示登录。
   void expired() {
+    if (state.status != AuthStatus.signedIn) return;
     state = const AuthState(AuthStatus.signedOut);
   }
 }

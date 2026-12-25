@@ -36,15 +36,17 @@ class ApiService {
       : _dio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 60),
+            connectTimeout: const Duration(seconds: 5),
+            sendTimeout: const Duration(seconds: 10),
+            receiveTimeout: const Duration(seconds: 12),
           ),
         ),
         _refreshDio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 30),
+            connectTimeout: const Duration(seconds: 4),
+            sendTimeout: const Duration(seconds: 5),
+            receiveTimeout: const Duration(seconds: 5),
           ),
         ) {
     _dio.interceptors.add(_authInterceptor());
@@ -149,6 +151,8 @@ class ApiService {
         '/api/resources/$id/file',
         options: Options(
           responseType: ResponseType.bytes,
+          // 大文件字节流读取允许更长接收时间，避免覆盖短超时的全局配置。
+          receiveTimeout: const Duration(seconds: 60),
           headers: <String, dynamic>{
             if (start != null) 'Range': 'bytes=$start-${end ?? ''}',
           },
@@ -199,6 +203,7 @@ class ApiService {
         queryParameters: <String, dynamic>{'path': entryPath},
         options: Options(
           responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 60),
           headers: archivePasswordHeader(password),
         ),
       );
@@ -314,10 +319,16 @@ class ApiService {
     }
   }
 
-  /// 当前登录用户。
+  /// 当前登录用户（使用短超时快速失败，避免断联时启动/校验长时间转圈）。
   Future<User> me() async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>('/api/auth/me');
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '/api/auth/me',
+        options: Options(
+          sendTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
       return User.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (err) {
       throw toApiException(err);
@@ -339,7 +350,13 @@ class ApiService {
   /// 健康检查，用于设置页「测试连接」。
   Future<ServerHealth> health() async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>('/api/health');
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '/api/health',
+        options: Options(
+          sendTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
       return ServerHealth.fromJson(response.data as Map<String, dynamic>);
     } on DioException catch (err) {
       throw toApiException(err);
@@ -423,8 +440,12 @@ class ApiService {
       final AuthTokens tokens = AuthTokens.fromJson(response.data as Map<String, dynamic>);
       await _prefs.saveSession(tokens);
       return true;
-    } on DioException {
-      await _prefs.clearSession();
+    } on DioException catch (err) {
+      final int? status = err.response?.statusCode;
+      // 仅在服务端明确拒绝续期时清空登录态，网络断联或超时应保留本地会话。
+      if (status == 401 || status == 403) {
+        await _prefs.clearSession();
+      }
       return false;
     }
   }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/resource.dart';
 import 'api_service.dart';
+import 'auth_providers.dart';
 import 'providers.dart';
 
 /// 浏览视图：列表或网格（决策 54）。
@@ -63,17 +64,48 @@ class ResourceListState {
   }
 }
 
-/// 当前所在目录。
+/// 当前所在目录及浏览历史栈。
+///
+/// 支持单次返回回到上一个访问的目录（而不仅是父目录），并在退出登录时清空历史。
 class CurrentPathNotifier extends Notifier<String> {
+  final List<String> _history = <String>[];
+
   @override
   String build() => '/';
 
+  bool get canGoBack => _history.isNotEmpty || state != '/';
+
   void enter(String path) {
+    if (path == state) return;
+    _history.add(state);
+    // 控制历史栈上限，避免长时间浏览占用过多内存。
+    if (_history.length > 100) {
+      _history.removeAt(0);
+    }
     state = path;
   }
 
+  /// 返回上一个访问的目录；历史为空但不在根目录时回退到上一级。
+  /// 返回 true 表示已导航，false 表示已在根目录且无历史。
+  bool goBack() {
+    if (_history.isNotEmpty) {
+      state = _history.removeLast();
+      return true;
+    }
+    if (state != '/') {
+      state = parentOf(state);
+      return true;
+    }
+    return false;
+  }
+
   void pop() {
-    state = parentOf(state);
+    goBack();
+  }
+
+  void reset() {
+    _history.clear();
+    state = '/';
   }
 }
 
@@ -118,7 +150,7 @@ class ViewModeNotifier extends Notifier<BrowserViewMode> {
 final NotifierProvider<ViewModeNotifier, BrowserViewMode> viewModeProvider =
     NotifierProvider<ViewModeNotifier, BrowserViewMode>(ViewModeNotifier.new);
 
-/// 当前目录的内容，路径或排序变化时重建。
+/// 当前目录的内容，路径、排序或登录态变化时自动重建并重新拉取。
 class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
   // 每次重建都作废在途的 loadMore：切换目录或排序后，旧请求的响应不得覆盖新状态。
   int _generation = 0;
@@ -126,6 +158,8 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
   @override
   Future<ResourceListState> build() async {
     _generation++;
+    // 监听登录态变化：重新登录后自动刷新，不残留旧的 AuthExpiredException。
+    ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
     final String path = ref.watch(currentPathProvider);
     final SortOption sort = ref.watch(sortProvider);
 
@@ -191,6 +225,7 @@ final AsyncNotifierProvider<ResourceListNotifier, ResourceListState> resourceLis
 
 /// 指定目录下的子目录，供目录树懒加载（决策 51、53）。
 final directoryChildrenProvider = FutureProvider.family<List<Resource>, String>((Ref ref, String path) async {
+  ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
   final ResourcePage page = await ref.read(apiServiceProvider).listResources(
         path: path,
         sort: 'name',

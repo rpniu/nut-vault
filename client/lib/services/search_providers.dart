@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/resource.dart';
 import 'api_service.dart';
+import 'auth_providers.dart';
 import 'browser_providers.dart';
 import 'providers.dart';
 
@@ -35,6 +36,8 @@ class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
   @override
   Future<ResourceListState> build() async {
     _generation++;
+    // 监听登录态变化：重新登录后自动刷新搜索结果，不残留旧的 AuthExpiredException。
+    ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
     final String query = ref.watch(searchQueryProvider).trim();
     if (query.isEmpty) {
       return const ResourceListState(items: <Resource>[]);
