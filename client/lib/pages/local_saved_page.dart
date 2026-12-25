@@ -177,27 +177,24 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
         }
       },
       child: Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: GlassSurface(
-          border: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.8)),
-          child: AppBar(
-            title: const Text('本地已保存'),
-            actions: <Widget>[
-              if (items.isNotEmpty)
-                TextButton(
-                  onPressed: _busy ? null : () => _toggleAll(items),
-                  child: Text(allSelected ? '取消全选' : '全选'),
-                ),
-              IconButton(
-                tooltip: '刷新',
-                icon: const Icon(Icons.refresh_rounded),
-                onPressed: _busy ? null : () => ref.read(localSavedProvider.notifier).refresh(),
-              ),
-            ],
+      appBar: AppBar(
+        title: const Text('本地已保存'),
+        backgroundColor: scheme.surface,
+        surfaceTintColor: scheme.surfaceTint,
+        scrolledUnderElevation: 2,
+        actions: <Widget>[
+          if (items.isNotEmpty)
+            TextButton(
+              onPressed: _busy ? null : () => _toggleAll(items),
+              child: Text(allSelected ? '取消全选' : '全选'),
+            ),
+          IconButton(
+            tooltip: '刷新',
+            icon: const Icon(Icons.refresh_rounded),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _busy ? null : () => ref.read(localSavedProvider.notifier).refresh(),
           ),
-        ),
+        ],
       ),
       body: Align(
         alignment: Alignment.topCenter,
@@ -211,12 +208,7 @@ class _LocalSavedPageState extends ConsumerState<LocalSavedPage> {
             data: (List<SavedResource> data) {
               if (data.isEmpty) {
                 return ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.paddingOf(context).top + kToolbarHeight + 80,
-                    24,
-                    32,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(24, 80, 24, 32),
                   children: <Widget>[
                     Center(
                       child: SquircleIconBadge(

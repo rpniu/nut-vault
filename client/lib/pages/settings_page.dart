@@ -116,20 +116,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         normalizeVersion(ignoredVersion) == updateResult!.release.version;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: GlassSurface(
-          border: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.8)),
-          child: AppBar(title: const Text('设置')),
-        ),
+      appBar: AppBar(
+        title: const Text('设置'),
+        backgroundColor: scheme.surface,
+        surfaceTintColor: scheme.surfaceTint,
+        scrolledUnderElevation: 2,
       ),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
           child: ListView(
-            padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + kToolbarHeight + 12, 16, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: <Widget>[
               _sectionHeader('服务端'),
               Card(

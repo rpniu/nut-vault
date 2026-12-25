@@ -123,7 +123,7 @@ void main() {
     );
     await pumpFrames(tester);
 
-    await tester.tap(find.widgetWithText(ActionChip, ':图片'));
+    await tester.tap(find.widgetWithText(FilterChip, ':图片'));
     await pumpFrames(tester);
 
     expect(queries, isNotEmpty);

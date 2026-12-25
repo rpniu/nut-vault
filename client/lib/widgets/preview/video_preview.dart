@@ -518,7 +518,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
               IconButton(
                 icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
                 tooltip: value.isPlaying ? '暂停' : '播放',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _togglePlay,
               ),
               Text(
@@ -566,7 +566,7 @@ class _VideoPreviewState extends ConsumerState<VideoPreview> {
               IconButton(
                 icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded, color: Colors.white),
                 tooltip: _fullscreen ? '退出全屏' : '全屏',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _toggleFullscreen,
               ),
             ],

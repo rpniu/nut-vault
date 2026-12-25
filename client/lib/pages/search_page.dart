@@ -69,6 +69,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     ref.read(searchQueryProvider.notifier).setQuery(next);
   }
 
+  /// 切换类型筛选语法（FilterChip）：已包含时移除，未包含时追加。
+  void _toggleTypeFilter(String tip) {
+    final List<String> tokens = _controller.text
+        .split(RegExp(r'\s+'))
+        .where((String t) => t.isNotEmpty)
+        .toList();
+    if (tokens.contains(tip)) {
+      tokens.removeWhere((String t) => t == tip);
+    } else {
+      tokens.add(tip);
+    }
+    final String next = tokens.join(' ');
+    _controller.text = next;
+    _controller.selection = TextSelection.collapsed(offset: next.length);
+    _debounce?.cancel();
+    setState(() {});
+    ref.read(searchQueryProvider.notifier).setQuery(next);
+  }
+
   void _clear() {
     _controller.clear();
     _debounce?.cancel();
@@ -97,53 +116,53 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final AsyncValue<ResourceListState> async = ref.watch(searchResultsProvider);
     final String query = ref.watch(searchQueryProvider).trim();
     final ColorScheme scheme = Theme.of(context).colorScheme;
-
-    final double topInset = MediaQuery.paddingOf(context).top + 64;
+    final Set<String> activeTokens = _controller.text
+        .split(RegExp(r'\s+'))
+        .where((String t) => t.isNotEmpty)
+        .toSet();
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
-        child: GlassSurface(
-          border: Border(bottom: BorderSide(color: scheme.outlineVariant, width: 0.8)),
-          child: AppBar(
-            titleSpacing: 0,
-            title: Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: TextField(
-                controller: _controller,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: '搜索：名称 / #标签 / :类型 / "内容"',
-                  prefixIcon: Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide.none,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(999),
-                    borderSide: BorderSide(color: scheme.primary, width: 1.4),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  suffixIcon: _controller.text.isEmpty
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.clear_rounded, size: 18),
-                          tooltip: '清除',
-                          onPressed: _clear,
-                        ),
-                ),
-                onChanged: (String value) {
-                  setState(() {}); // 更新清除按钮的显示。
-                  _onChanged(value);
-                },
+      appBar: AppBar(
+        toolbarHeight: 64,
+        titleSpacing: 0,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: scheme.surfaceTint,
+        scrolledUnderElevation: 2,
+        title: Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: '搜索：名称 / #标签 / :类型 / "内容"',
+              prefixIcon: Icon(Icons.search_rounded, size: 19, color: scheme.onSurfaceVariant),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(999),
+                borderSide: BorderSide.none,
               ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(999),
+                borderSide: BorderSide(color: scheme.outlineVariant, width: 0.8),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(999),
+                borderSide: BorderSide(color: scheme.primary, width: 1.4),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              suffixIcon: _controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      tooltip: '清除',
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      onPressed: _clear,
+                    ),
             ),
+            onChanged: (String value) {
+              setState(() {}); // 更新清除按钮与 FilterChip 选中态。
+              _onChanged(value);
+            },
           ),
         ),
       ),
@@ -154,9 +173,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              SizedBox(height: topInset),
               SizedBox(
-                height: 50,
+                height: 52,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -164,6 +182,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   separatorBuilder: (BuildContext context, int index) => const SizedBox(width: 8),
                   itemBuilder: (BuildContext context, int index) {
                     final String tip = _syntaxTips[index];
+                    if (tip.startsWith(':')) {
+                      final bool selected = activeTokens.contains(tip);
+                      return FilterChip(
+                        label: Text(tip),
+                        selected: selected,
+                        onSelected: (_) => _toggleTypeFilter(tip),
+                      );
+                    }
                     return ActionChip(
                       label: Text(tip),
                       onPressed: () => _insertTip(tip),
