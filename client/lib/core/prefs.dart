@@ -62,17 +62,21 @@ class Prefs {
 
     final User? current = tokens.user;
     if (current != null) {
-      // 待改密标记一并缓存（决策 24），否则离线启动时会绕过强制改密。
-      await _prefs.setString(
-        PrefsKeys.user,
-        jsonEncode(<String, Object>{
-          'id': current.id,
-          'username': current.username,
-          'role': current.role,
-          'must_change_password': current.mustChangePassword,
-        }),
-      );
+      await saveUser(current);
     }
+  }
+
+  /// 缓存用户信息（含待改密标记，决策 24），避免离线或冷启动时展示过期信息。
+  Future<void> saveUser(User current) {
+    return _prefs.setString(
+      PrefsKeys.user,
+      jsonEncode(<String, Object>{
+        'id': current.id,
+        'username': current.username,
+        'role': current.role,
+        'must_change_password': current.mustChangePassword,
+      }),
+    );
   }
 
   Future<void> clearSession() async {
@@ -115,5 +119,19 @@ class Prefs {
       return _prefs.remove(PrefsKeys.ignoredUpdateVersion);
     }
     return _prefs.setString(PrefsKeys.ignoredUpdateVersion, version.trim());
+  }
+
+  /// 目录树各数据源已展开的节点键集合（格式为 `<source>:<path>`）。
+  Set<String> get expandedDirs {
+    final List<String>? list = _prefs.getStringList(PrefsKeys.expandedDirs);
+    if (list == null || list.isEmpty) return <String>{};
+    return list.toSet();
+  }
+
+  Future<void> setExpandedDirs(Set<String> keys) {
+    if (keys.isEmpty) {
+      return _prefs.remove(PrefsKeys.expandedDirs);
+    }
+    return _prefs.setStringList(PrefsKeys.expandedDirs, keys.toList()..sort());
   }
 }
