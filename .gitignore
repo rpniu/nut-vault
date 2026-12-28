@@ -38,3 +38,7 @@ node_modules/
 
 # 图标草稿只留本地，不进版本库
 /client/assets/icons/drafts/
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]
