@@ -16,7 +16,7 @@ nut-vault/
 │   ├── API.md      接口契约
 │   └── FEATURES.md 功能说明
 ├── server/         Go 服务端（cmd/nutvault 与 internal/{api,archive,auth,config,model,store,thumb}）
-└── scripts/        辅助与自检脚本（check_api_contract.py、smoke_e2e.py、migrate_layout.py）
+└── scripts/        辅助与自检脚本（check_api_contract.py、extract_changelog.py、reset_password.py、smoke_e2e.py）
 ```
 
 ## 快速开始
@@ -90,6 +90,7 @@ cd admin && npm run dev
 ```bash
 cd server && go test ./...
 cd client && flutter analyze --no-pub && flutter test --no-pub
+cd admin && npm test
 python scripts/check_api_contract.py
 ```
 
