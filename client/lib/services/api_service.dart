@@ -44,15 +44,15 @@ class ApiService {
       : _dio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 3),
-            sendTimeout: const Duration(seconds: 6),
-            receiveTimeout: const Duration(seconds: 8),
+            connectTimeout: const Duration(seconds: 10),
+            sendTimeout: const Duration(seconds: 30),
+            receiveTimeout: const Duration(seconds: 60),
           ),
         ),
         _refreshDio = Dio(
           BaseOptions(
             baseUrl: _prefs.serverUrl,
-            connectTimeout: const Duration(seconds: 2),
+            connectTimeout: const Duration(seconds: 3),
             sendTimeout: const Duration(seconds: 3),
             receiveTimeout: const Duration(seconds: 4),
           ),
@@ -138,18 +138,26 @@ class ApiService {
     final String? trimmedQuery = query?.trim();
     final bool searching = trimmedQuery != null && trimmedQuery.isNotEmpty;
 
-    final dynamic data = await get(
-      '/api/resources',
-      query: <String, dynamic>{
-        if (!searching) 'path': path,
-        if (searching) 'q': trimmedQuery,
-        'sort': sort,
-        'order': order,
-        'limit': limit,
-        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
-      },
-    );
-    return ResourcePage.fromJson(data as Map<String, dynamic>);
+    try {
+      final Response<dynamic> response = await _withHardTimeout(
+        const Duration(seconds: 3),
+        (CancelToken token) => _dio.get<dynamic>(
+          '/api/resources',
+          queryParameters: <String, dynamic>{
+            if (!searching) 'path': path,
+            if (searching) 'q': trimmedQuery,
+            'sort': sort,
+            'order': order,
+            'limit': limit,
+            if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+          },
+          cancelToken: token,
+        ),
+      );
+      return ResourcePage.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (err) {
+      throw toApiException(err);
+    }
   }
 
   /// 读取文件字节，支持 Range（决策 19、27）。
@@ -291,12 +299,36 @@ class ApiService {
 
   // ---------------------------------------------------------------- 认证
 
+  /// 为连接探测、登录等强交互请求加硬超时兜底，避免 DNS 解析或握手卡死导致转圈过久。
+  Future<T> _withHardTimeout<T>(
+    Duration limit,
+    Future<T> Function(CancelToken cancelToken) action,
+  ) async {
+    final CancelToken cancelToken = CancelToken();
+    try {
+      return await action(cancelToken).timeout(limit);
+    } on TimeoutException {
+      if (!cancelToken.isCancelled) cancelToken.cancel('hard_timeout');
+      throw ApiException('连接超时，请检查服务端地址与网络', isNetworkError: true);
+    }
+  }
+
   /// 登录并保存登录态，返回用户信息。
+  ///
+  /// 服务端渐进延迟最高 15s，因此超时必须大于该上限，避免正确密码在延迟期间被客户端提前取消。
   Future<User> login(String username, String password) async {
     try {
-      final Response<dynamic> response = await _dio.post<dynamic>(
-        '/api/auth/login',
-        data: <String, dynamic>{'username': username, 'password': password},
+      final Response<dynamic> response = await _withHardTimeout(
+        const Duration(seconds: 25),
+        (CancelToken token) => _dio.post<dynamic>(
+          '/api/auth/login',
+          data: <String, dynamic>{'username': username, 'password': password},
+          cancelToken: token,
+          options: Options(
+            sendTimeout: const Duration(seconds: 5),
+            receiveTimeout: const Duration(seconds: 20),
+          ),
+        ),
       );
       final AuthTokens tokens = AuthTokens.fromJson(response.data as Map<String, dynamic>);
       final User? user = tokens.user;
@@ -330,11 +362,15 @@ class ApiService {
   /// 当前登录用户（使用短超时快速失败，避免断联时启动/校验长时间转圈）。
   Future<User> me() async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>(
-        '/api/auth/me',
-        options: Options(
-          sendTimeout: const Duration(seconds: 3),
-          receiveTimeout: const Duration(seconds: 3),
+      final Response<dynamic> response = await _withHardTimeout(
+        const Duration(seconds: 2),
+        (CancelToken token) => _dio.get<dynamic>(
+          '/api/auth/me',
+          cancelToken: token,
+          options: Options(
+            sendTimeout: const Duration(milliseconds: 1500),
+            receiveTimeout: const Duration(seconds: 2),
+          ),
         ),
       );
       return User.fromJson(response.data as Map<String, dynamic>);
@@ -358,11 +394,15 @@ class ApiService {
   /// 健康检查，用于设置页「测试连接」。
   Future<ServerHealth> health() async {
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>(
-        '/api/health',
-        options: Options(
-          sendTimeout: const Duration(seconds: 3),
-          receiveTimeout: const Duration(seconds: 3),
+      final Response<dynamic> response = await _withHardTimeout(
+        const Duration(seconds: 2),
+        (CancelToken token) => _dio.get<dynamic>(
+          '/api/health',
+          cancelToken: token,
+          options: Options(
+            sendTimeout: const Duration(milliseconds: 1500),
+            receiveTimeout: const Duration(seconds: 2),
+          ),
         ),
       );
       return ServerHealth.fromJson(response.data as Map<String, dynamic>);
@@ -441,13 +481,19 @@ class ApiService {
     if (refreshToken == null || refreshToken.isEmpty) return false;
 
     try {
-      final Response<dynamic> response = await _refreshDio.post<dynamic>(
-        '/api/auth/refresh',
-        data: <String, dynamic>{'refresh_token': refreshToken},
+      final Response<dynamic> response = await _withHardTimeout(
+        const Duration(seconds: 2),
+        (CancelToken token) => _refreshDio.post<dynamic>(
+          '/api/auth/refresh',
+          data: <String, dynamic>{'refresh_token': refreshToken},
+          cancelToken: token,
+        ),
       );
       final AuthTokens tokens = AuthTokens.fromJson(response.data as Map<String, dynamic>);
       await _prefs.saveSession(tokens);
       return true;
+    } on ApiException {
+      return false;
     } on DioException catch (err) {
       final int? status = err.response?.statusCode;
       // 仅在服务端明确拒绝续期时清空登录态，网络断联或超时应保留本地会话。
@@ -501,6 +547,23 @@ class ApiService {
     if (err.type == DioExceptionType.connectionError) {
       return ApiException('无法连接服务端，请检查地址与网络', isNetworkError: true);
     }
-    return ApiException(err.message ?? '网络错误');
+    if (err.type == DioExceptionType.unknown) {
+      final String detail = '${cause ?? ''} ${err.message ?? ''}'.toLowerCase();
+      final bool isSocketLike = detail.contains('socketexception') ||
+          detail.contains('connection refused') ||
+          detail.contains('connection reset') ||
+          detail.contains('network is unreachable') ||
+          detail.contains('failed host lookup');
+      final bool isTls = detail.contains('handshakeexception') ||
+          detail.contains('certificate');
+      if (isTls) {
+        return ApiException('安全连接失败，请检查 HTTPS 证书配置');
+      }
+      if (isSocketLike) {
+        return ApiException('无法连接服务端，请检查地址与网络', isNetworkError: true);
+      }
+      return ApiException('请求失败，请稍后重试');
+    }
+    return ApiException('网络错误，请稍后重试');
   }
 }

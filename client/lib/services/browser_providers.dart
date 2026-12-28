@@ -199,8 +199,12 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
   @override
   Future<ResourceListState> build() async {
     _generation++;
-    // 监听登录态变化：重新登录后自动刷新，不残留旧的 AuthExpiredException。
-    ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
+    // 监听登录态变化：重新登录后自动刷新，不残留旧的未登录/过期状态。
+    final String authKey =
+        ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
+    if (!authKey.startsWith('${AuthStatus.signedIn.name}:')) {
+      return const ResourceListState(items: <Resource>[], hasMore: false, total: 0);
+    }
     final String path = ref.watch(currentPathProvider);
     final SortOption sort = ref.watch(sortProvider);
 
@@ -270,11 +274,15 @@ final AsyncNotifierProvider<ResourceListNotifier, ResourceListState> resourceLis
 ///
 /// 当主列表已因网络断联/超时失败时，直接同步返回同一错误，避免侧栏再次长时间转圈等待。
 final directoryChildrenProvider = FutureProvider.family<List<Resource>, String>((Ref ref, String path) async {
-  ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
+  final String authKey =
+      ref.watch(authProvider.select((AuthState s) => '${s.status.name}:${s.user?.id ?? 0}'));
+  if (!authKey.startsWith('${AuthStatus.signedIn.name}:')) {
+    return const <Resource>[];
+  }
   final ApiException? listNetworkError = ref.watch(
     resourceListProvider.select((AsyncValue<ResourceListState> s) {
       final Object? err = s.error;
-      if (s.hasError && err is ApiException && err.isNetworkError) {
+      if (!s.isLoading && s.hasError && err is ApiException && err.isNetworkError) {
         return err;
       }
       return null;

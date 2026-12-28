@@ -5,10 +5,20 @@ import 'package:nutvault/core/prefs.dart';
 import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/pages/browser_page.dart';
 import 'package:nutvault/services/api_service.dart';
+import 'package:nutvault/services/auth_providers.dart';
 import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/resource_views.dart';
 
 import '../support/mock_api.dart';
+
+class _SignedInAuthNotifier extends AuthNotifier {
+  _SignedInAuthNotifier(this._user);
+
+  final User _user;
+
+  @override
+  AuthState build() => AuthState(AuthStatus.signedIn, user: _user);
+}
 
 /// 构造按路径返回目录内容的 mock 客户端。
 ApiService buildBrowserApi(
@@ -71,14 +81,16 @@ Future<void> pumpBrowser(WidgetTester tester, ApiService api, Prefs prefs) async
     tester.view.resetDevicePixelRatio();
   });
 
+  const User user = User(id: 1, username: 'admin', role: 'admin');
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         prefsProvider.overrideWithValue(prefs),
         apiServiceProvider.overrideWithValue(api),
+        authProvider.overrideWith(() => _SignedInAuthNotifier(user)),
       ],
       child: MaterialApp(
-        home: BrowserPage(user: const User(id: 1, username: 'admin', role: 'admin')),
+        home: BrowserPage(user: user),
       ),
     ),
   );
@@ -294,7 +306,7 @@ void main() {
 
     // 设置图标与底部登录/退出文字在同一行，且位于右侧。
     final Finder settingsBtn = find.descendant(of: drawer, matching: find.byTooltip('设置'));
-    final Finder loginText = find.descendant(of: drawer, matching: find.text('前往登录'));
+    final Finder loginText = find.descendant(of: drawer, matching: find.text('退出登录'));
     final double settingsCenterY = tester.getCenter(settingsBtn).dy;
     final double loginCenterY = tester.getCenter(loginText).dy;
     expect((settingsCenterY - loginCenterY).abs(), lessThan(4));

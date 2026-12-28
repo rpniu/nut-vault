@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/prefs.dart';
 import '../models/resource.dart';
+import '../widgets/directory_tree.dart';
 import 'api_service.dart';
 import 'browser_providers.dart';
 import 'providers.dart';
@@ -35,7 +38,19 @@ class AuthState {
 /// 续期，续期失败才回到登录页。网络不可达时先用缓存用户进入，避免离线打不开。
 class AuthNotifier extends Notifier<AuthState> {
   @override
-  AuthState build() => const AuthState(AuthStatus.checking);
+  AuthState build() {
+    // Prefs 已在 runApp 前同步就绪，直接据此决定首屏，避免每次冷启动都卡在 SplashGatePage 白页/转圈。
+    final Prefs prefs = ref.read(prefsProvider);
+    if (!prefs.hasSession) {
+      return const AuthState(AuthStatus.signedOut);
+    }
+    final User? cached = prefs.user;
+    if (cached != null) {
+      Future.microtask(restore);
+      return AuthState(AuthStatus.signedIn, user: cached);
+    }
+    return const AuthState(AuthStatus.checking);
+  }
 
   Future<void> restore() async {
     final Prefs prefs = ref.read(prefsProvider);
@@ -47,33 +62,40 @@ class AuthNotifier extends Notifier<AuthState> {
     final User? cached = prefs.user;
     if (cached != null) {
       // 有缓存用户信息时立即乐观进入，避免服务端断联或慢网络时在启动页长时间转圈。
-      state = AuthState(AuthStatus.signedIn, user: cached);
+      if (state.status != AuthStatus.signedIn) {
+        state = AuthState(AuthStatus.signedIn, user: cached);
+      }
       try {
         final User user = await ref.read(apiServiceProvider).me();
-        if (state.status == AuthStatus.signedIn &&
-            (user.id != cached.id ||
-                user.username != cached.username ||
-                user.role != cached.role ||
-                user.mustChangePassword != cached.mustChangePassword)) {
-          state = AuthState(AuthStatus.signedIn, user: user);
+        final bool changed = user.id != cached.id ||
+            user.username != cached.username ||
+            user.role != cached.role ||
+            user.mustChangePassword != cached.mustChangePassword;
+        if (changed) {
+          unawaited(prefs.saveUser(user));
+          if (state.status == AuthStatus.signedIn) {
+            state = AuthState(AuthStatus.signedIn, user: user);
+          }
         }
       } on AuthExpiredException {
         if (state.status == AuthStatus.signedIn) {
           state = const AuthState(AuthStatus.signedOut);
         }
-      } on ApiException {
-        // 离线或超时时保留当前缓存用户状态。
+      } on Object {
+        // 离线、超时或响应异常时保留当前缓存用户状态，避免卡死。
       }
       return;
     }
 
     try {
       final User user = await ref.read(apiServiceProvider).me();
+      unawaited(prefs.saveUser(user));
       state = AuthState(AuthStatus.signedIn, user: user);
     } on AuthExpiredException {
       state = const AuthState(AuthStatus.signedOut);
-    } on ApiException {
-      state = const AuthState(AuthStatus.signedOut);
+    } on Object {
+      // 本地仍有有效会话凭证时，网络抖动/超时不应直接踢回登录页。
+      state = const AuthState(AuthStatus.signedIn);
     }
   }
 
@@ -94,10 +116,12 @@ class AuthNotifier extends Notifier<AuthState> {
     state = const AuthState(AuthStatus.signedOut);
   }
 
-  /// 退出登录并清空本地令牌。
+  /// 退出登录并清空本地令牌及云端目录展开状态。
   Future<void> signOut() async {
     await ref.read(apiServiceProvider).logout();
     ref.read(currentPathProvider.notifier).reset();
+    ref.read(expandedDirsProvider.notifier).clearSource(BrowserSource.cloud);
+    ref.read(confirmedEmptyDirsProvider.notifier).clearSource(BrowserSource.cloud);
     state = const AuthState(AuthStatus.signedOut);
   }
 

@@ -12,18 +12,17 @@ import 'widgets/update_floating_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final List<Object> startup = await Future.wait<Object>(<Future<Object>>[
-    SharedPreferences.getInstance(),
-    AppInfo.load(),
-  ]);
-  final SharedPreferences sharedPrefs = startup[0] as SharedPreferences;
-  final AppInfo appInfo = startup[1] as AppInfo;
+  // 仅等待本地 SharedPreferences 读取，不阻塞首帧等待 PackageInfo 等平台通道调用。
+  final SharedPreferences sharedPrefs = await SharedPreferences.getInstance();
 
   runApp(
     ProviderScope(
+      // Riverpod 3 默认会对失败的 FutureProvider/AsyncNotifier 做指数退避重试，
+      // 关闭全局自动重试，避免服务端断联时一直转圈等待。
+      retry: (int retryCount, Object error) => null,
       overrides: [
         prefsProvider.overrideWithValue(Prefs(sharedPrefs)),
-        appInfoProvider.overrideWithValue(appInfo),
+        appInfoProvider.overrideWithValue(AppInfo.fallback),
       ],
       child: const NutVaultApp(),
     ),
