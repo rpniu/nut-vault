@@ -203,16 +203,23 @@ class _TextPreviewState extends ConsumerState<TextPreview> {
                                         ),
                                       ),
                                       const SizedBox(width: 12),
-                                      Container(
-                                        width: 0.8,
-                                        height: 20.8,
-                                        color: scheme.outlineVariant.withValues(alpha: 0.6),
-                                      ),
-                                      const SizedBox(width: 12),
                                       Expanded(
-                                        child: SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          child: SelectableText(lines[index], style: codeStyle),
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              left: BorderSide(
+                                                color: scheme.outlineVariant.withValues(alpha: 0.6),
+                                                width: 0.8,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(left: 12),
+                                            child: SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              child: SelectableText(lines[index], style: codeStyle),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -228,27 +235,34 @@ class _TextPreviewState extends ConsumerState<TextPreview> {
                                       child: Text(_buildGutter(lines.length), style: gutterStyle),
                                     ),
                                     const SizedBox(width: 12),
-                                    Container(
-                                      width: 0.8,
-                                      height: lines.length * 13 * 1.6,
-                                      color: scheme.outlineVariant.withValues(alpha: 0.6),
-                                    ),
-                                    const SizedBox(width: 12),
                                     Expanded(
-                                      child: SingleChildScrollView(
-                                        scrollDirection: Axis.horizontal,
-                                        child: highlight
-                                            ? SelectableText.rich(
-                                                TextSpan(
-                                                  style: codeStyle,
-                                                  children: highlightCodeToSpans(
-                                                    text,
-                                                    palette: CodePalette.of(scheme),
-                                                    fileName: widget.fileName,
-                                                  ),
-                                                ),
-                                              )
-                                            : SelectableText(text, style: codeStyle),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          border: Border(
+                                            left: BorderSide(
+                                              color: scheme.outlineVariant.withValues(alpha: 0.6),
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(left: 12),
+                                          child: SingleChildScrollView(
+                                            scrollDirection: Axis.horizontal,
+                                            child: highlight
+                                                ? SelectableText.rich(
+                                                    TextSpan(
+                                                      style: codeStyle,
+                                                      children: highlightCodeToSpans(
+                                                        text,
+                                                        palette: CodePalette.of(scheme),
+                                                        fileName: widget.fileName,
+                                                      ),
+                                                    ),
+                                                  )
+                                                : SelectableText(text, style: codeStyle),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],

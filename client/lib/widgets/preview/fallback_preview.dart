@@ -96,7 +96,13 @@ class _PreviewFallbackState extends ConsumerState<PreviewFallback> {
       setState(() => _opening = false);
     } catch (err) {
       final PreparedContentFile? failed = prepared;
-      if (!reusing && failed != null && failed.isTemporary) {
+      if (reusing) {
+        // 复用缓存临时文件失败（例如已被系统清理）时移除缓存，确保下次点击重新下载。
+        _tempCache.remove(resourceId)?.timer.cancel();
+        if (failed != null && failed.isTemporary) {
+          unawaited(failed.dispose());
+        }
+      } else if (failed != null && failed.isTemporary) {
         unawaited(failed.dispose());
       }
       if (!mounted) return;
