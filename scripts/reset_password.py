@@ -35,21 +35,63 @@ import urllib.request
 BCRYPT_ROUNDS = 10
 
 
-def resolve_db_path(args: argparse.Namespace) -> str:
-    """解析数据库路径：--db > NUTVAULT_DB > NUTVAULT_DB_DIR/nutvault.db > <数据根>/meta/nutvault.db。
+def load_dotenv_vars() -> dict[str, str]:
+    """按常见位置读取 .env，使从仓库根目录或 server/ 目录执行都能命中同一数据库。"""
+    env_file = os.environ.get("NUTVAULT_ENV_FILE")
+    if env_file:
+        if not os.path.isfile(env_file):
+            raise SystemExit(f"错误：NUTVAULT_ENV_FILE 指向的文件不存在：{env_file}")
+        candidates = [env_file]
+    else:
+        candidates = [".env", os.path.join("server", ".env")]
 
-    只读进程环境变量，不解析 .env：数据库目录写在配置文件里时用 --db 显式指定。
-    """
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        vars_map: dict[str, str] = {}
+        base_dir = os.path.dirname(os.path.abspath(path))
+        with open(path, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                v = v.strip()
+                if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+                    v = v[1:-1]
+                elif " #" in v:
+                    v = v.split(" #", 1)[0].rstrip()
+                vars_map[k.strip()] = v
+        # 把相对路径按 .env 所在目录解析，避免在仓库根目录跑脚本时找错位置。
+        for key in ("NUTVAULT_DB", "NUTVAULT_DB_DIR", "NUTVAULT_DATA_DIR"):
+            if key in vars_map and vars_map[key] and not os.path.isabs(vars_map[key]):
+                vars_map[key] = os.path.normpath(os.path.join(base_dir, vars_map[key]))
+        return vars_map
+    return {}
+
+
+def resolve_db_path(args: argparse.Namespace) -> str:
+    """解析数据库路径：--db > 进程环境变量/.env > <数据根>/meta/nutvault.db。"""
     if args.db:
         return args.db
-    env_db = os.environ.get("NUTVAULT_DB")
+    dotenv = load_dotenv_vars()
+
+    def get_var(name: str) -> str:
+        return os.environ.get(name) or dotenv.get(name, "")
+
+    env_db = get_var("NUTVAULT_DB")
     if env_db:
         return env_db
-    db_dir = os.environ.get("NUTVAULT_DB_DIR")
+    db_dir = get_var("NUTVAULT_DB_DIR")
     if db_dir:
         return os.path.join(db_dir, "nutvault.db")
-    data_dir = os.environ.get("NUTVAULT_DATA_DIR") or "data"
-    return os.path.join(data_dir, "meta", "nutvault.db")
+    data_dir = get_var("NUTVAULT_DATA_DIR")
+    if data_dir:
+        return os.path.join(data_dir, "meta", "nutvault.db")
+    server_default = os.path.join("server", "data", "meta", "nutvault.db")
+    if os.path.exists(server_default) and not os.path.exists(os.path.join("data", "meta", "nutvault.db")):
+        return server_default
+    return os.path.join("data", "meta", "nutvault.db")
 
 
 def list_users(db_path: str) -> int:
@@ -73,7 +115,7 @@ def list_users(db_path: str) -> int:
 
 
 def reset_local(args: argparse.Namespace) -> int:
-    """停服直写：UPDATE users SET password_hash。哈希只在 Login 时读取，无需重启。"""
+    """停服直写：更新 $2a$ bcrypt 哈希、启用账号、递增 token_version、吊销令牌并清空限流记录。"""
     try:
         import bcrypt
     except ImportError:
@@ -87,12 +129,15 @@ def reset_local(args: argparse.Namespace) -> int:
         return 1
 
     new_password = args.password or getpass.getpass(f"为 {args.username} 输入新密码：")
-    if not new_password:
-        print("密码不能为空")
+    if len(new_password) < 8:
+        print("密码至少 8 个字符")
+        return 1
+    if len(new_password.encode("utf-8")) > 72:
+        print("密码不能超过 72 字节（bcrypt 上限）")
         return 1
 
-    # rounds=10 与 Go 端 DefaultCost 一致；先生成再落库，库锁住的时间最短。
-    salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
+    # 使用 $2a$ 前缀与 Go 端 golang.org/x/crypto/bcrypt 完全一致。
+    salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS, prefix=b"2a")
     password_hash = bcrypt.hashpw(new_password.encode("utf-8"), salt).decode("ascii")
     if not bcrypt.checkpw(new_password.encode("utf-8"), password_hash.encode("ascii")):
         print("自校验失败，中止写入")
@@ -108,13 +153,18 @@ def reset_local(args: argparse.Namespace) -> int:
             return 1
         uid = row[0]
         try:
-            # 与服务端 UpdateUser 的重置路径保持一致：标记待改密并吊销全部 refresh token，
-            # 否则被窃取的旧令牌仍可续期，重置后的密码也会被长期沿用。
+            # 原子完成：更新密码哈希、解除禁用、递增 token_version、吊销 refresh token、清空 login_attempts。
             conn.execute(
-                "UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?",
+                "UPDATE users SET password_hash = ?, disabled = 0, must_change_password = 1, "
+                "token_version = token_version + 1 WHERE id = ?",
                 (password_hash, uid),
             )
             conn.execute("DELETE FROM refresh_tokens WHERE user_id = ?", (uid,))
+            escaped = args.username.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conn.execute(
+                "DELETE FROM login_attempts WHERE attempt_key LIKE ? ESCAPE '\\'",
+                (escaped + "\x00%",),
+            )
             conn.commit()
         except sqlite3.OperationalError as err:
             print(f"写入失败（{err}）。数据库可能被占用：请先停止服务端再执行本地重置，"
@@ -123,8 +173,8 @@ def reset_local(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    print(f"已重置：{args.username}（id={uid}）")
-    print("该账号已标记为待改密，其全部 refresh token 已吊销，下次登录需先改密。")
+    print(f"已重置：{args.username}（id={uid}，数据库：{db_path}）")
+    print("已启用账号、吊销全部旧令牌、清空登录失败/延迟记录，下次登录需先改密。")
     print("注意：改密码后，此前用登录密码派生密钥托管的压缩包密码密文将无法解密，"
           "重新打开加密包时需重输密码并覆盖托管（决策 67）。")
     return 0

@@ -478,6 +478,62 @@ func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword,
 	return tx.Commit()
 }
 
+// ResetPasswordByUsername 供本地应急恢复 CLI 使用：在同一事务内更新密码哈希、
+// 递增 token_version、吊销全部 refresh token，并按需解除账号禁用与待改密标记。
+func (s *Service) ResetPasswordByUsername(ctx context.Context, username, newPassword string, clearDisabled, mustChange bool) (*User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, fmt.Errorf("%w: 用户名不能为空", ErrInvalidInput)
+	}
+	if err := validatePassword(newPassword); err != nil {
+		return nil, err
+	}
+
+	newHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), s.bcryptCost)
+	if err != nil {
+		return nil, fmt.Errorf("生成密码哈希失败: %w", err)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("开启事务失败: %w", err)
+	}
+	defer tx.Rollback()
+
+	var (
+		uid      int64
+		disabled int
+	)
+	err = tx.QueryRowContext(ctx, `SELECT id, disabled FROM users WHERE username = ?`, username).Scan(&uid, &disabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取用户失败: %w", err)
+	}
+
+	if clearDisabled {
+		disabled = 0
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET password_hash = ?, disabled = ?, must_change_password = ?, token_version = token_version + 1 WHERE id = ?`,
+		string(newHash), disabled, boolToInt(mustChange), uid); err != nil {
+		return nil, fmt.Errorf("重置密码失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM refresh_tokens WHERE user_id = ?`, uid); err != nil {
+		return nil, fmt.Errorf("删除 refresh token 失败: %w", err)
+	}
+
+	u, err := getUser(ctx, tx, uid)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("提交事务失败: %w", err)
+	}
+	return u, nil
+}
+
 // ValidateAccessToken 核对 access token 对应用户的实时状态与 token_version（T7-2）。
 // 账号不存在、被禁用或版本号不匹配时返回 ErrTokenInvalid。
 func (s *Service) ValidateAccessToken(ctx context.Context, claims *Claims) error {

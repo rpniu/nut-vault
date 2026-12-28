@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -36,10 +37,15 @@ func requestChunked(t *testing.T, srv *Server, method, path string, body any, to
 	return rec
 }
 
-// TestLoginRateLimit 连续失败达到上限后锁定，锁定期间不校验密码，到期后恢复。
+// TestLoginRateLimit 连续失败后施加渐进式延迟，不会硬性禁用；输入正确密码仍可登录并清零。
 func TestLoginRateLimit(t *testing.T) {
 	srv, au, clock := newTestServer(t)
 	srv.loginLimiter.now = clock.Now
+	var waited []time.Duration
+	srv.loginLimiter.waitFn = func(_ context.Context, d time.Duration) error {
+		waited = append(waited, d)
+		return nil
+	}
 	if _, err := au.CreateUser(t.Context(), "alice", "secret123", auth.RoleUser); err != nil {
 		t.Fatalf("创建用户失败: %v", err)
 	}
@@ -49,31 +55,49 @@ func TestLoginRateLimit(t *testing.T) {
 			map[string]string{"username": "alice", "password": password}, "")
 	}
 
-	for i := 1; i <= loginMaxFailures; i++ {
+	for i := 1; i <= 5; i++ {
 		if rec := login("wrongpass"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("第 %d 次失败登录状态码 = %d, 期望 401", i, rec.Code)
 		}
 	}
 
-	// 超过上限后锁定：密码错误与密码正确都被拒绝，不再区分。
-	if rec := login("wrongpass"); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("锁定后登录状态码 = %d, 期望 429, 响应: %s", rec.Code, rec.Body.String())
+	// 前 2 次失败无延迟，第 3/4 次后分别触发 1s/2s 延迟，第 5 次后触发 4s 延迟。
+	wantWaited := []time.Duration{1 * time.Second, 2 * time.Second}
+	if len(waited) != len(wantWaited) {
+		t.Fatalf("等待次数 = %d, 期望 %d (waited=%v)", len(waited), len(wantWaited), waited)
 	}
-	if rec := login("secret123"); rec.Code != http.StatusTooManyRequests {
-		t.Errorf("锁定期间正确密码状态码 = %d, 期望 429", rec.Code)
+	for i, w := range wantWaited {
+		if waited[i] != w {
+			t.Errorf("第 %d 次等待时长 = %v, 期望 %v", i+1, waited[i], w)
+		}
 	}
 
-	// 锁定到期后恢复。
-	clock.Advance(loginLockWindow + time.Minute)
+	// 即使连续失败多次，输入正确密码仍可正常登录（不被 429 禁用）。
 	if rec := login("secret123"); rec.Code != http.StatusOK {
-		t.Fatalf("锁定到期后登录状态码 = %d, 期望 200, 响应: %s", rec.Code, rec.Body.String())
+		t.Fatalf("多次失败后用正确密码登录状态码 = %d, 期望 200, 响应: %s", rec.Code, rec.Body.String())
+	}
+	if waited[len(waited)-1] != 4*time.Second {
+		t.Errorf("第 5 次失败后的等待时长 = %v, 期望 4s", waited[len(waited)-1])
+	}
+	// 登录成功后计数清零：紧接着的尝试无需等待。
+	waited = nil
+	if rec := login("wrongpass"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("清零后登录状态码 = %d, 期望 401", rec.Code)
+	}
+	if len(waited) != 0 {
+		t.Errorf("登录成功清零后不应产生延迟，实际 = %v", waited)
 	}
 }
 
-// TestLoginSuccessResetsFailures 登录成功后失败计数清零，不会因零星失败被锁。
+// TestLoginSuccessResetsFailures 登录成功后失败计数清零，不会因零星失败触发延迟。
 func TestLoginSuccessResetsFailures(t *testing.T) {
 	srv, au, clock := newTestServer(t)
 	srv.loginLimiter.now = clock.Now
+	var waited []time.Duration
+	srv.loginLimiter.waitFn = func(_ context.Context, d time.Duration) error {
+		waited = append(waited, d)
+		return nil
+	}
 	if _, err := au.CreateUser(t.Context(), "alice", "secret123", auth.RoleUser); err != nil {
 		t.Fatalf("创建用户失败: %v", err)
 	}
@@ -83,7 +107,7 @@ func TestLoginSuccessResetsFailures(t *testing.T) {
 			map[string]string{"username": "alice", "password": password}, "")
 	}
 
-	for i := 0; i < loginMaxFailures-1; i++ {
+	for i := 0; i < loginDelayThreshold; i++ {
 		if rec := login("wrongpass"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("失败登录状态码 = %d, 期望 401", rec.Code)
 		}
@@ -91,31 +115,37 @@ func TestLoginSuccessResetsFailures(t *testing.T) {
 	if rec := login("secret123"); rec.Code != http.StatusOK {
 		t.Fatalf("成功登录状态码 = %d, 期望 200", rec.Code)
 	}
-	// 计数已清零：再错 4 次仍不锁定。
-	for i := 0; i < loginMaxFailures-1; i++ {
+	// 计数已清零：再错 2 次仍无延迟。
+	for i := 0; i < loginDelayThreshold; i++ {
 		if rec := login("wrongpass"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("成功后第 %d 次失败登录状态码 = %d, 期望 401", i+1, rec.Code)
 		}
 	}
+	if len(waited) != 0 {
+		t.Errorf("零星失败清零后不应触发延迟，实际 = %v", waited)
+	}
 }
 
-// TestLoginRateLimitAppliesToUnknownUser 不存在的用户名同样计数，
-// 否则可以用锁定与否探测账号是否存在。
+// TestLoginRateLimitAppliesToUnknownUser 不存在的用户名同样触发渐进式延迟，
+// 否则可以用是否延迟探测账号是否存在。
 func TestLoginRateLimitAppliesToUnknownUser(t *testing.T) {
 	srv, _, clock := newTestServer(t)
 	srv.loginLimiter.now = clock.Now
+	var waited []time.Duration
+	srv.loginLimiter.waitFn = func(_ context.Context, d time.Duration) error {
+		waited = append(waited, d)
+		return nil
+	}
 
-	for i := 0; i < loginMaxFailures; i++ {
+	for i := 0; i < loginDelayThreshold+2; i++ {
 		rec := request(t, srv, http.MethodPost, "/api/auth/login",
 			map[string]string{"username": "ghost", "password": "x"}, "")
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("第 %d 次失败登录状态码 = %d, 期望 401", i+1, rec.Code)
 		}
 	}
-	rec := request(t, srv, http.MethodPost, "/api/auth/login",
-		map[string]string{"username": "ghost", "password": "x"}, "")
-	if rec.Code != http.StatusTooManyRequests {
-		t.Errorf("不存在的用户名锁定后状态码 = %d, 期望 429", rec.Code)
+	if len(waited) != 1 || waited[0] != time.Second {
+		t.Errorf("不存在的用户应同样触发渐进式延迟 [1s]，实际 = %v", waited)
 	}
 }
 

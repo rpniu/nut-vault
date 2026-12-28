@@ -2,13 +2,16 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,6 +28,12 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
+		if err := runResetPassword(os.Args[2:]); err != nil {
+			log.Fatalf("重置密码失败: %v", err)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("启动失败: %v", err)
 	}
@@ -146,4 +155,61 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// runResetPassword 是本地应急恢复子命令：自动复用 config.Load()（含 .env）定位数据库，
+// 在同一个流程内重置密码（Go 原生 $2a$ bcrypt）、解除禁用、递增 token_version、
+// 吊销全部 refresh token，并清空该用户的 login_attempts 限流记录。
+func runResetPassword(args []string) error {
+	fs := flag.NewFlagSet("reset-password", flag.ContinueOnError)
+	username := fs.String("username", auth.AdminUsername, "要重置密码的用户名")
+	password := fs.String("password", "", "新密码；留空时从标准输入读取")
+	keepDisabled := fs.Bool("keep-disabled", false, "保留账号禁用状态（默认重置时自动启用）")
+	mustChange := fs.Bool("must-change", false, "标记下次登录必须再次修改密码")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	newPassword := *password
+	if newPassword == "" {
+		fmt.Printf("为 %s 输入新密码（8 字符 ~ 72 字节）：", *username)
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && line == "" {
+			return fmt.Errorf("读取新密码失败: %w", err)
+		}
+		newPassword = strings.TrimRight(line, "\r\n")
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("读取配置失败: %w", err)
+	}
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("打开元数据库 %s 失败: %w", cfg.DBPath, err)
+	}
+	defer st.Close()
+
+	authSvc, err := auth.NewService(st.DB(), auth.Options{Secret: cfg.JWTSecret})
+	if err != nil {
+		return fmt.Errorf("初始化鉴权失败: %w", err)
+	}
+
+	ctx := context.Background()
+	user, err := authSvc.ResetPasswordByUsername(ctx, *username, newPassword, !*keepDisabled, *mustChange)
+	if err != nil {
+		return err
+	}
+	if err := st.ClearLoginAttemptsForUser(ctx, user.Username); err != nil {
+		return fmt.Errorf("密码已更新，但清除登录限流记录失败: %w", err)
+	}
+
+	if cfg.EnvFile != "" {
+		fmt.Printf("已加载配置: %s\n", cfg.EnvFile)
+	}
+	fmt.Printf("数据库: %s\n", cfg.DBPath)
+	fmt.Printf("已重置用户: %s（id=%d，disabled=%v，must_change_password=%v，token_version=%d）\n",
+		user.Username, user.ID, user.Disabled, user.MustChangePassword, user.TokenVersion)
+	fmt.Println("已吊销旧 refresh token 并清除全部登录失败/延迟记录，现在可直接登录。")
+	return nil
 }

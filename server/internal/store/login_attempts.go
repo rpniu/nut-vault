@@ -91,3 +91,13 @@ func (s *Store) PruneLoginAttempts(ctx context.Context, expireBefore, now time.T
 	}
 	return nil
 }
+
+// ClearLoginAttemptsForUser 清除指定用户在所有来源 IP 下的登录失败/延迟记录。
+func (s *Store) ClearLoginAttemptsForUser(ctx context.Context, username string) error {
+	pattern := escapeLike(username) + "\x00%"
+	_, err := s.db.ExecContext(ctx, `DELETE FROM login_attempts WHERE attempt_key LIKE ? ESCAPE '\'`, pattern)
+	if err != nil {
+		return fmt.Errorf("清除用户登录限流记录失败: %w", err)
+	}
+	return nil
+}

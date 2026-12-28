@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 
@@ -71,18 +70,24 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	attemptKey := loginAttemptKey(req.Username, r)
 
-	// 锁定期间不校验密码，直接拒绝：避免暴力破解，也不通过响应差异暴露账号是否存在。
-	if ok, remain := s.loginLimiter.allowed(attemptKey); !ok {
-		minutes := int(remain.Minutes()) + 1
-		writeError(w, http.StatusTooManyRequests,
-			fmt.Sprintf("登录失败次数过多，请 %d 分钟后再试", minutes))
+	// 串行化同一 key 的登录尝试，避免并发请求同时绕过渐进式延迟并打满 bcrypt。
+	unlock, err := s.loginLimiter.lockKey(r.Context(), attemptKey)
+	if err != nil {
 		return
+	}
+	defer unlock()
+
+	// 按连续失败次数施加渐进式延迟，不硬性禁用账号，暂不启用人机验证。
+	if delay := s.loginLimiter.waitDuration(attemptKey); delay > 0 {
+		if err := s.loginLimiter.wait(r.Context(), delay); err != nil {
+			return
+		}
 	}
 
 	tokens, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
-			s.loginLimiter.fail(attemptKey)
+			s.loginLimiter.failWithContext(r.Context(), attemptKey)
 			s.auditError(r.Context(), attempt, store.ActionAuthLogin, req.Username, "用户名或密码错误")
 			writeError(w, http.StatusUnauthorized, "用户名或密码错误")
 			return
