@@ -1,6 +1,7 @@
 package com.rpniu.nutvault
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -83,6 +85,70 @@ class MainActivity : FlutterActivity() {
                     putExtra(Intent.EXTRA_TITLE, fileName)
                 }
                 startActivityForResult(intent, REQUEST_SAVE_AS)
+            }
+
+            "openFile" -> {
+                val path = call.argument<String>("path")
+                val rawMime = call.argument<String>("mime")?.takeIf { it.isNotBlank() } ?: DEFAULT_MIME
+                if (path == null) {
+                    result.error("bad_args", "缺少 path", null)
+                    return
+                }
+                val file = File(path)
+                if (!file.exists()) {
+                    result.error("not_found", "文件不存在，无法打开", null)
+                    return
+                }
+                try {
+                    val canonical = file.canonicalFile
+                    val allowedRoots = listOf(cacheDir.canonicalFile, filesDir.canonicalFile)
+                    if (allowedRoots.none { root ->
+                            val rootPath = root.path.trimEnd(File.separatorChar) + File.separatorChar
+                            canonical.path.startsWith(rootPath)
+                        }
+                    ) {
+                        result.error("bad_path", "无法打开应用目录以外的文件", null)
+                        return
+                    }
+                    val inferredMime = if (rawMime == DEFAULT_MIME) {
+                        val ext = canonical.extension.lowercase()
+                        if (ext.isNotEmpty()) {
+                            android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                                ?: DEFAULT_MIME
+                        } else {
+                            DEFAULT_MIME
+                        }
+                    } else {
+                        rawMime
+                    }
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", canonical)
+                    var intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, inferredMime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    if (packageManager.queryIntentActivities(intent, 0).isEmpty() && inferredMime != "*/*") {
+                        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "*/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        if (packageManager.queryIntentActivities(fallbackIntent, 0).isNotEmpty()) {
+                            intent = fallbackIntent
+                        }
+                    }
+                    if (packageManager.queryIntentActivities(intent, 0).isEmpty()) {
+                        result.error("no_handler", "系统没有可打开该文件的应用", null)
+                        return
+                    }
+                    val chooser = Intent.createChooser(intent, "用其他应用打开").apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(chooser)
+                    result.success(mapOf("ok" to true))
+                } catch (e: ActivityNotFoundException) {
+                    result.error("no_handler", "系统没有可打开该文件的应用", null)
+                } catch (e: Exception) {
+                    result.error("open_failed", e.message ?: "无法用系统应用打开", null)
+                }
             }
 
             "pickTree" -> {

@@ -1,31 +1,45 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/theme.dart';
-import '../format/display.dart';
 import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/browser_providers.dart';
 import '../services/download_service.dart';
 import '../services/local_saved_providers.dart';
+import '../services/preview_providers.dart';
+import '../services/preview_source.dart';
 import '../services/providers.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/preview/archive_preview.dart';
 import '../widgets/preview/audio_preview.dart';
+import '../widgets/preview/fallback_preview.dart';
 import '../widgets/preview/image_preview.dart';
+import '../widgets/preview/markdown_preview.dart';
 import '../widgets/preview/pdf_preview.dart';
+import '../widgets/preview/preview_states.dart';
 import '../widgets/preview/text_preview.dart';
 import '../widgets/preview/video_preview.dart';
 import '../widgets/tip_popup.dart';
 
 /// 预览页：在当前列表内左右切换，顶部采用悬浮 Liquid Glass 控制栏（决策 62、63）。
+///
+/// 云端与本地资源共用这一套预览界面：页面只通过 [PreviewSourceFactory] 把资源
+/// 解析成 [PreviewSource]，各预览组件不直接访问接口或本地文件系统。
 class PreviewPage extends ConsumerStatefulWidget {
-  const PreviewPage({super.key, required this.initial, this.siblings = const <Resource>[]});
+  const PreviewPage({
+    super.key,
+    required this.initial,
+    this.siblings = const <Resource>[],
+    this.sourceFactory,
+  });
 
   final Resource initial;
 
   /// 浏览页已加载的同目录文件，进入后会用完整列表替换。
   final List<Resource> siblings;
+
+  /// 测试用：替换预览来源的解析方式（默认按当前浏览数据源自动选择云端/本地）。
+  final PreviewSourceFactory? sourceFactory;
 
   @override
   ConsumerState<PreviewPage> createState() => _PreviewPageState();
@@ -35,6 +49,8 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   late List<Resource> _items;
   late PageController _controller;
   late int _index;
+  late final PreviewSourceFactory _factory;
+  final Map<String, Future<PreviewSource>> _sources = <String, Future<PreviewSource>>{};
   final ValueNotifier<int> _exitFullscreenTick = ValueNotifier<int>(0);
   bool _chromeVisible = true;
   bool _fullscreen = false;
@@ -45,6 +61,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   void initState() {
     super.initState();
 
+    _factory = widget.sourceFactory ?? ref.read(previewSourceFactoryProvider);
     final List<Resource> files = widget.siblings.where((Resource e) => e.isFile).toList();
     _items = files.isEmpty ? <Resource>[widget.initial] : files;
     _index = _items.indexWhere((Resource e) => e.id == widget.initial.id);
@@ -54,8 +71,10 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     }
     _controller = PageController(initialPage: _index);
 
-    // 进入预览时拉取当前条件下的完整有序列表（决策 63）。
-    Future<void>.microtask(_loadFullList);
+    // 进入预览时拉取当前条件下的完整有序列表（决策 63）。本地列表由浏览页直接传入，无需拉取。
+    if (_factory.loadsRemoteList) {
+      Future<void>.microtask(_loadFullList);
+    }
   }
 
   @override
@@ -75,7 +94,9 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
             limit: 200,
           );
       final List<Resource> files = page.items.where((Resource e) => e.isFile).toList();
-      final int index = files.indexWhere((Resource e) => e.id == widget.initial.id);
+      final String currentId =
+          (_items.isNotEmpty && _index >= 0 && _index < _items.length) ? _items[_index].id : widget.initial.id;
+      final int index = files.indexWhere((Resource e) => e.id == currentId);
       if (!mounted || index < 0) return;
 
       setState(() {
@@ -90,6 +111,18 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     }
   }
 
+  /// 按资源缓存来源解析结果；失败时移除缓存以便重试，且动态读取最新 factory 避免持有过期 token。
+  Future<PreviewSource> _sourceFor(Resource resource) {
+    return _sources.putIfAbsent(resource.id, () {
+      final PreviewSourceFactory factory =
+          widget.sourceFactory ?? ref.read(previewSourceFactoryProvider);
+      return factory.resolve(resource).catchError((Object err, StackTrace st) {
+        _sources.remove(resource.id);
+        throw err;
+      });
+    });
+  }
+
   void _toggleChrome() {
     setState(() => _chromeVisible = !_chromeVisible);
   }
@@ -99,7 +132,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     setState(() => _fullscreen = fullscreen);
   }
 
-  /// 下载当前文件。
+  /// 下载当前文件（仅云端资源；本地资源已在本地，不显示下载入口）。
   Future<void> _downloadPressed() async {
     if (_downloading) return;
 
@@ -201,9 +234,18 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     showTipPopup(context, message);
   }
 
+  void _onVideoControlsVisibilityChanged(bool visible) {
+    if (!mounted || _fullscreen) return;
+    if (_chromeVisible != visible) {
+      setState(() => _chromeVisible = visible);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool isImage = _items.isNotEmpty && _items[_index].kind == 'image';
+    final String? kind = _items.isNotEmpty ? _items[_index].kind : null;
+    final bool isImage = kind == 'image';
+    final bool isDarkMedia = isImage || kind == 'video';
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool showBar = _chromeVisible && !_fullscreen;
 
@@ -216,8 +258,8 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
         }
       },
       child: Scaffold(
-      backgroundColor: isImage ? Colors.black : scheme.surface,
-      extendBodyBehindAppBar: isImage,
+      backgroundColor: isDarkMedia ? Colors.black : scheme.surface,
+      extendBodyBehindAppBar: isDarkMedia,
       appBar: showBar
           ? PreferredSize(
               preferredSize: const Size.fromHeight(kToolbarHeight + 8),
@@ -226,7 +268,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                   child: GlassSurface(
-                    darkOverlay: isImage,
+                    darkOverlay: isDarkMedia,
                     borderRadius: BorderRadius.circular(16),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: SizedBox(
@@ -237,7 +279,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                             icon: Icon(
                               Icons.arrow_back_ios_new_rounded,
                               size: 18,
-                              color: isImage ? Colors.white : scheme.onSurface,
+                              color: isDarkMedia ? Colors.white : scheme.onSurface,
                             ),
                             tooltip: '返回',
                             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -257,46 +299,47 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w600,
                                     letterSpacing: -0.1,
-                                    color: isImage ? Colors.white : scheme.onSurface,
+                                    color: isDarkMedia ? Colors.white : scheme.onSurface,
                                   ),
                                 ),
                                 Text(
                                   '${_index + 1} / ${_items.length}',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: isImage ? Colors.white70 : scheme.onSurfaceVariant,
+                                    color: isDarkMedia ? Colors.white70 : scheme.onSurfaceVariant,
                                     fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          if (_downloading)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  value: _downloadProgress == 0 ? null : _downloadProgress,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    isImage ? Colors.white : scheme.primary,
+                          if (!_factory.isLocal)
+                            if (_downloading)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    value: _downloadProgress == 0 ? null : _downloadProgress,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      isDarkMedia ? Colors.white : scheme.primary,
+                                    ),
                                   ),
                                 ),
+                              )
+                            else
+                              IconButton(
+                                icon: Icon(
+                                  Icons.download_rounded,
+                                  size: 20,
+                                  color: isDarkMedia ? Colors.white : scheme.onSurface,
+                                ),
+                                tooltip: '下载',
+                                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                                onPressed: _downloadPressed,
                               ),
-                            )
-                          else
-                            IconButton(
-                              icon: Icon(
-                                Icons.download_rounded,
-                                size: 20,
-                                color: isImage ? Colors.white : scheme.onSurface,
-                              ),
-                              tooltip: '下载',
-                              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                              onPressed: _downloadPressed,
-                            ),
                         ],
                       ),
                     ),
@@ -308,7 +351,10 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
       body: PageView.builder(
         controller: _controller,
         itemCount: _items.length,
-        onPageChanged: (int index) => setState(() => _index = index),
+        onPageChanged: (int index) => setState(() {
+          _index = index;
+          _chromeVisible = true;
+        }),
         itemBuilder: (BuildContext context, int index) {
           final Resource resource = _items[index];
           return _buildPreview(resource);
@@ -319,74 +365,76 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   }
 
   Widget _buildPreview(Resource resource) {
-    if (resource.kind == 'image' && !resource.encrypted) {
-      return ImagePreview(resource: resource, onTap: _toggleChrome);
+    return FutureBuilder<PreviewSource>(
+      future: _sourceFor(resource),
+      builder: (BuildContext context, AsyncSnapshot<PreviewSource> snapshot) {
+        if (snapshot.hasError) {
+          final ColorScheme scheme = Theme.of(context).colorScheme;
+          return PreviewStatusCard(
+            message: previewErrorMessage(snapshot.error!),
+            icon: Icons.folder_off_outlined,
+            color: scheme.error,
+            actionLabel: '重试',
+            actionIcon: Icons.refresh_rounded,
+            onAction: () => setState(() => _sources.remove(resource.id)),
+          );
+        }
+        final PreviewSource? source = snapshot.data;
+        if (source == null) {
+          return const PreviewLoading(label: '正在准备预览…');
+        }
+        return _buildContent(resource, source);
+      },
+    );
+  }
+
+  Widget _buildContent(Resource resource, PreviewSource source) {
+    if (resource.kind == 'image') {
+      if (resource.encrypted) {
+        return PreviewFallback(
+          source: source,
+          resource: resource,
+          reason: '加密图片暂不支持应用内预览，可用系统应用打开',
+        );
+      }
+      return ImagePreview(source: source, onTap: _toggleChrome);
     }
     if (resource.kind == 'text') {
-      return TextPreview(resource: resource);
+      if (_isMarkdown(resource.name)) {
+        return MarkdownPreview(source: source, size: resource.size);
+      }
+      return TextPreview(source: source, fileName: resource.name, size: resource.size);
     }
     if (resource.kind == 'video') {
       return VideoPreview(
         resource: resource,
+        source: source,
         onFullscreenChanged: _onFullscreenChanged,
+        onControlsVisibilityChanged: _onVideoControlsVisibilityChanged,
         exitFullscreenSignal: _exitFullscreenTick,
       );
     }
     if (resource.kind == 'audio') {
-      return AudioPreview(resource: resource);
+      return AudioPreview(resource: resource, source: source);
     }
     if (resource.kind == 'pdf') {
-      return PdfPreview(resource: resource);
+      return PdfPreview(source: source);
     }
-    if (resource.kind == 'archive') {
+    if (resource.kind == 'archive' && source is CloudPreviewSource) {
       return ArchivePreview(resource: resource);
     }
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final VaultColors vault = context.vaultColors;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 360),
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: scheme.outlineVariant, width: 0.8),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              SquircleIconBadge(
-                icon: iconForKind(resource.kind),
-                color: vault.colorForKind(resource.kind),
-                size: 64,
-                iconSize: 32,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                resource.name,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${kindLabel(resource.kind)} · ${formatBytes(resource.size)}',
-                style: TextStyle(
-                  color: scheme.onSurfaceVariant,
-                  fontSize: 12.5,
-                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '该类型的预览将在后续接入',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PreviewFallback(
+      source: source,
+      resource: resource,
+      reason: source.isLocal
+          ? '该类型暂不支持应用内预览，可用系统应用打开'
+          : '该类型暂不支持应用内预览，下载后可用系统应用打开',
     );
+  }
+
+  /// Markdown 文件在服务端同样归类为文本，这里按扩展名交给 Markdown 排版视图。
+  bool _isMarkdown(String name) {
+    final String lower = name.toLowerCase();
+    return lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.mdx');
   }
 }

@@ -39,6 +39,12 @@ Future<PreparedPlayback> prepareDownloaded(
   return PreparedPlayback(controller: controller, release: () => _release(controller, temp.path));
 }
 
+/// 本地文件：直接交给播放后端读取本地路径。
+Future<PreparedPlayback> prepareLocalFile(String path) async {
+  final VideoPlayerController controller = VideoPlayerController.file(File(path));
+  return PreparedPlayback(controller: controller, release: () => _release(controller, null));
+}
+
 /// 释放控制器并删除临时文件。
 ///
 /// 临时文件在退出预览时删除，不留缓存：视频体积大，留着会白占磁盘。

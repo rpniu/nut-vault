@@ -7,14 +7,14 @@ import '../models/resource.dart';
 import '../services/api_service.dart';
 import '../services/app_info_provider.dart';
 import '../services/auth_providers.dart';
+import '../services/browser_providers.dart';
 import '../services/local_saved_providers.dart';
 import '../services/local_saved_service.dart';
 import '../services/providers.dart';
 import '../services/update_providers.dart';
 import '../services/update_service.dart';
 import '../widgets/glass_surface.dart';
-import '../widgets/simple_markdown.dart';
-import 'local_saved_page.dart';
+import '../widgets/preview/markdown_view.dart';
 
 /// 设置页：Apple Inset Grouped 风格，包含服务端地址展示与测试、外观主题、本地已保存、版本更新与退出登录（决策 58、61）。
 class SettingsPage extends ConsumerStatefulWidget {
@@ -65,9 +65,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _openLocalSaved() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const LocalSavedPage()),
-    );
+    ref.read(browserSourceProvider.notifier).select(BrowserSource.local);
+    ref.read(localCurrentPathProvider.notifier).enter('/');
+    Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
   }
 
   Future<void> _signOut() async {
@@ -385,8 +385,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                 ConstrainedBox(
                                   constraints: const BoxConstraints(maxHeight: 160),
                                   child: SingleChildScrollView(
-                                    child: SimpleMarkdown(
-                                      data: updateResult.release.body.trim(),
+                                    child: MarkdownView(
+                                      source: updateResult.release.body.trim(),
                                       fontSize: 12.5,
                                     ),
                                   ),

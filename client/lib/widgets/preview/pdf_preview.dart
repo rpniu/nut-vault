@@ -1,28 +1,28 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfx/pdfx.dart';
 
-import '../../models/resource.dart';
-import '../../services/providers.dart';
+import '../../services/preview_source.dart';
 import '../glass_surface.dart';
+import 'preview_states.dart';
 
 /// PDF 预览：应用内渲染、双指缩放与底部悬浮毛玻璃页码胶囊（决策 65）。
-class PdfPreview extends ConsumerStatefulWidget {
-  const PdfPreview({super.key, required this.resource});
+///
+/// 文档统一由 [PreviewSource.openPdf] 打开：云端取字节流，本地直接读本地文件。
+class PdfPreview extends StatefulWidget {
+  const PdfPreview({super.key, required this.source});
 
-  final Resource resource;
+  final PreviewSource source;
 
   @override
-  ConsumerState<PdfPreview> createState() => _PdfPreviewState();
+  State<PdfPreview> createState() => _PdfPreviewState();
 }
 
-class _PdfPreviewState extends ConsumerState<PdfPreview> {
+class _PdfPreviewState extends State<PdfPreview> {
   PdfControllerPinch? _controller;
   String? _error;
   int _page = 1;
   int _pageCount = 0;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -31,16 +31,25 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
   }
 
   @override
+  void didUpdateWidget(covariant PdfPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.source, widget.source)) {
+      _reload();
+    }
+  }
+
+  @override
   void dispose() {
+    _loadGeneration++;
     _controller?.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final int generation = ++_loadGeneration;
     try {
-      final Uint8List bytes = await ref.read(apiServiceProvider).fetchBytes(widget.resource.id);
-      final PdfDocument document = await PdfDocument.openData(bytes);
-      if (!mounted) {
+      final PdfDocument document = await widget.source.openPdf();
+      if (!mounted || generation != _loadGeneration) {
         await document.close();
         return;
       }
@@ -49,26 +58,40 @@ class _PdfPreviewState extends ConsumerState<PdfPreview> {
         _pageCount = document.pagesCount;
       });
     } catch (err) {
-      if (!mounted) return;
-      setState(() => _error = 'PDF 无法打开：$err');
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() => _error = 'PDF 无法打开：${previewErrorMessage(err)}');
     }
   }
+
+  void _reload() {
+    final PdfControllerPinch? old = _controller;
+    setState(() {
+      _error = null;
+      _controller = null;
+      _page = 1;
+      _pageCount = 0;
+    });
+    old?.dispose();
+    _load();
+  }
+
+  void _retry() => _reload();
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     if (_error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: scheme.error)),
-        ),
+      return PreviewStatusCard(
+        message: _error!,
+        color: scheme.error,
+        actionLabel: '重试',
+        onAction: _retry,
       );
     }
 
     final PdfControllerPinch? controller = _controller;
     if (controller == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const PreviewLoading();
     }
 
     return Stack(

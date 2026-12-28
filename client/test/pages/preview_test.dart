@@ -81,8 +81,9 @@ void main() {
 
     await pumpPreview(tester, api, prefs, makeText('f1', 'notes.txt'));
 
-    expect(find.textContaining('   1 │ first line'), findsOneWidget);
-    expect(find.textContaining('   2 │ second line'), findsOneWidget);
+    expect(find.text('  1\n  2'), findsOneWidget);
+    expect(find.text('first line\nsecond line'), findsOneWidget);
+    expect(find.text('复制全文'), findsOneWidget);
     expect(find.byType(SelectableText), findsOneWidget);
 
     // 只请求前 2 MB。

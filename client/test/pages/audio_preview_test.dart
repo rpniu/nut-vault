@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:nutvault/format/display.dart';
 import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/playback_service.dart';
+import 'package:nutvault/services/preview_source.dart';
 import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/preview/audio_preview.dart';
 import 'package:video_player/video_player.dart';
@@ -29,6 +31,7 @@ class _FakeAudioPlatform implements PlaybackPlatform {
   String? downloadPath;
   String? downloadName;
   CancelToken? downloadToken;
+  String? localPath;
   int released = 0;
 
   final Completer<PreparedPlayback> _pending = Completer<PreparedPlayback>();
@@ -63,6 +66,19 @@ class _FakeAudioPlatform implements PlaybackPlatform {
     downloadToken = cancelToken;
     onProgress?.call(512, 1024);
     if (hangDownload) return _pending.future;
+    final VideoPlayerController controller = _FakeAudioController();
+    return PreparedPlayback(
+      controller: controller,
+      release: () async {
+        released++;
+        await controller.dispose();
+      },
+    );
+  }
+
+  @override
+  Future<PreparedPlayback> prepareLocalFile(String path) async {
+    localPath = path;
     final VideoPlayerController controller = _FakeAudioController();
     return PreparedPlayback(
       controller: controller,
@@ -110,6 +126,7 @@ Future<void> _pumpAudio(
   Prefs prefs,
   _FakeAudioPlatform platform,
 ) async {
+  final Resource resource = _makeAudio();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -118,7 +135,11 @@ Future<void> _pumpAudio(
       ],
       child: MaterialApp(
         home: Scaffold(
-          body: AudioPreview(resource: _makeAudio(), platform: platform),
+          body: AudioPreview(
+            resource: resource,
+            source: CloudPreviewSource(api: api, resource: resource, token: prefs.accessToken),
+            platform: platform,
+          ),
         ),
       ),
     ),
@@ -178,5 +199,52 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pump();
     expect(platform.downloadToken?.isCancelled, isTrue);
+  });
+
+  testWidgets('本地音频直接读本地路径，不请求接口', (WidgetTester tester) async {
+    final Prefs prefs = await _buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final _FakeAudioPlatform platform = _FakeAudioPlatform(streaming: false);
+    // widget 测试跑在 FakeAsync 里，真实文件 IO 必须放进 tester.runAsync，否则 await 永远不返回。
+    late final Directory dir;
+    late final File file;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('nutvault_audio');
+      file = File('${dir.path}/track.mp3');
+      await file.writeAsBytes(<int>[1, 2, 3, 4]);
+    });
+    addTearDown(() => dir.delete(recursive: true).ignore());
+    final Resource resource = _makeAudio();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          prefsProvider.overrideWithValue(prefs),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: AudioPreview(
+              resource: resource,
+              source: LocalPreviewSource(resource: resource, path: file.path),
+              platform: platform,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('直接播放'), findsNothing);
+
+    await tester.tap(find.text('播放'));
+    await tester.pump();
+    // preparePlayback 里的存在性检查是真实文件 IO，需要给真实事件循环时间再刷新。
+    for (int round = 0; round < 8; round++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+
+    expect(platform.localPath, file.path);
+    expect(platform.streamingUri, isNull);
+    expect(platform.downloadPath, isNull);
   });
 }

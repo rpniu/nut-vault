@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:nutvault/core/prefs.dart';
 import 'package:nutvault/models/resource.dart';
 import 'package:nutvault/services/api_service.dart';
 import 'package:nutvault/services/playback_service.dart';
+import 'package:nutvault/services/preview_source.dart';
 import 'package:nutvault/services/providers.dart';
 import 'package:nutvault/widgets/preview/video_preview.dart';
 import 'package:video_player/video_player.dart';
@@ -38,6 +40,7 @@ class FakePlaybackPlatform implements PlaybackPlatform {
   String? downloadPath;
   String? downloadName;
   CancelToken? downloadToken;
+  String? localPath;
   int released = 0;
 
   final Completer<PreparedPlayback> _pending = Completer<PreparedPlayback>();
@@ -67,6 +70,12 @@ class FakePlaybackPlatform implements PlaybackPlatform {
     onProgress?.call(512, 1024);
     if (downloadError != null) throw downloadError!;
     if (hangDownload) return _pending.future;
+    return _prepared();
+  }
+
+  @override
+  Future<PreparedPlayback> prepareLocalFile(String path) async {
+    localPath = path;
     return _prepared();
   }
 
@@ -119,7 +128,9 @@ Future<void> pumpVideo(
   Prefs prefs,
   FakePlaybackPlatform platform, {
   bool autoPlay = false,
+  PreviewSource? source,
 }) async {
+  final Resource resource = makeVideo();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -129,7 +140,9 @@ Future<void> pumpVideo(
       child: MaterialApp(
         home: Scaffold(
           body: VideoPreview(
-            resource: makeVideo(),
+            resource: resource,
+            source: source ??
+                CloudPreviewSource(api: api, resource: resource, token: prefs.accessToken),
             platform: platform,
             autoPlay: autoPlay,
           ),
@@ -236,6 +249,44 @@ void main() {
     expect(find.textContaining('下载失败'), findsOneWidget);
   });
 
+  testWidgets('本地视频直接读本地路径，只提供播放入口', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform(streaming: false);
+    // widget 测试跑在 FakeAsync 里，真实文件 IO 必须放进 tester.runAsync，否则 await 永远不返回。
+    late final Directory dir;
+    late final File file;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('nutvault_video');
+      file = File('${dir.path}/clip.mp4');
+      await file.writeAsBytes(<int>[1, 2, 3, 4]);
+    });
+    addTearDown(() => dir.delete(recursive: true).ignore());
+    final Resource resource = makeVideo();
+
+    await pumpVideo(
+      tester,
+      api,
+      prefs,
+      platform,
+      source: LocalPreviewSource(resource: resource, path: file.path),
+    );
+    expect(find.text('直接播放'), findsNothing);
+    expect(find.text('下载后播放'), findsNothing);
+
+    await tester.tap(find.text('播放'));
+    await tester.pump();
+    // preparePlayback 里的存在性检查是真实文件 IO，需要给真实事件循环时间再刷新。
+    for (int round = 0; round < 8; round++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+
+    expect(platform.localPath, file.path);
+    expect(platform.streamingUri, isNull);
+    expect(platform.downloadPath, isNull);
+  });
+
   test('isVideoCompleted 在末尾及 200ms 容差内返回 true', () {
     expect(
       isVideoCompleted(const VideoPlayerValue(duration: Duration.zero, position: Duration.zero)),
@@ -291,5 +342,44 @@ void main() {
     await tester.tap(find.byType(VideoCenterReplayButton));
     await tester.pump();
     expect(tapped, 1);
+  });
+
+  testWidgets('切换 VideoPreview 的 source 时会释放旧播放源', (WidgetTester tester) async {
+    final Prefs prefs = await buildLoggedInPrefs();
+    final ApiService api = ApiService(prefs);
+    final FakePlaybackPlatform platform = FakePlaybackPlatform();
+    final Resource resource = makeVideo();
+    final CloudPreviewSource sourceA =
+        CloudPreviewSource(api: api, resource: resource, token: 't1');
+    final CloudPreviewSource sourceB =
+        CloudPreviewSource(api: api, resource: resource, token: 't2');
+
+    Widget build(PreviewSource source) {
+      return ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          apiServiceProvider.overrideWithValue(api),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: VideoPreview(
+              resource: resource,
+              source: source,
+              platform: platform,
+              autoPlay: true,
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(sourceA));
+    await tester.pump();
+    expect(platform.streamingHeaders?['Authorization'], 'Bearer t1');
+
+    await tester.pumpWidget(build(sourceB));
+    await tester.pump();
+    expect(platform.streamingHeaders?['Authorization'], 'Bearer t2');
+    expect(platform.released, greaterThanOrEqualTo(2));
   });
 }

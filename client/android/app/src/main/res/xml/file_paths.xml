@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 可共享的目录：cache 对应 getTemporaryDirectory()，files 对应应用私有数据目录。 -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="cache" path="."/>
+    <files-path name="files" path="."/>
+</paths>

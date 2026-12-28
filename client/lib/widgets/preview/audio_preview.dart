@@ -10,7 +10,7 @@ import '../../format/display.dart';
 import '../../models/resource.dart';
 import '../../services/api_service.dart';
 import '../../services/playback_service.dart';
-import '../../services/providers.dart';
+import '../../services/preview_source.dart';
 import '../glass_surface.dart';
 
 /// 音频预览：复用 `video_player` / `PlaybackPlatform` 播放常见音频容器（PLAN.md 决策 23）。
@@ -20,10 +20,14 @@ class AudioPreview extends ConsumerStatefulWidget {
   const AudioPreview({
     super.key,
     required this.resource,
+    required this.source,
     this.platform,
   });
 
   final Resource resource;
+
+  /// 内容来源（云端接口或本地路径），与其他预览组件共用同一抽象。
+  final PreviewSource source;
 
   /// 测试用：替换各平台的播放源准备方式。
   final PlaybackPlatform? platform;
@@ -39,12 +43,38 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
   String? _error;
   bool _downloading = false;
   bool _starting = false;
+  // 切换来源或销毁时递增，作废在途的异步 initialize/play，避免旧控制器覆盖新源。
+  int _generation = 0;
   double _downloadProgress = 0;
 
   PlaybackPlatform get _platform => widget.platform ?? const SystemPlaybackPlatform();
 
   @override
+  void didUpdateWidget(covariant AudioPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.source, widget.source)) {
+      _generation++;
+      _cancelToken?.cancel('切换资源');
+      _cancelToken = null;
+      final PreparedPlayback? previous = _prepared;
+      _prepared = null;
+      _controller = null;
+      if (previous != null) {
+        previous.controller.removeListener(_onTick);
+        unawaited(previous.release());
+      }
+      setState(() {
+        _error = null;
+        _downloading = false;
+        _starting = false;
+        _downloadProgress = 0;
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _generation++;
     _cancelToken?.cancel('界面已关闭');
     final PreparedPlayback? prepared = _prepared;
     if (prepared != null) {
@@ -55,38 +85,63 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
   }
 
   void _onTick() {
-    if (mounted) setState(() {});
+    // 播放进度由 _controls 内的 ValueListenableBuilder 局部监听，避免每帧重建整张卡片。
   }
 
-  /// 流式播放：地址与鉴权头交给播放后端。
+  /// 流式播放：地址与鉴权头交给播放后端（仅云端）。
   Future<void> _startStreaming() async {
     if (_starting) return;
-    final ApiService api = ref.read(apiServiceProvider);
-    final String? token = ref.read(prefsProvider).accessToken;
+    final int generation = _generation;
+    final StreamingEndpoint? endpoint = widget.source.streamingEndpoint();
+    if (endpoint == null) return;
     setState(() {
       _starting = true;
       _error = null;
     });
 
     try {
-      final Uri uri = Uri.parse(api.fileUrl(widget.resource.id));
-      final Map<String, String>? headers = token == null || token.isEmpty
-          ? null
-          : <String, String>{'Authorization': 'Bearer $token'};
-      final PreparedPlayback prepared = _platform.prepareStreaming(uri, headers: headers);
+      final PreparedPlayback prepared = widget.source.prepareStreamingPlayback(_platform);
+      if (!mounted || generation != _generation) {
+        await prepared.release();
+        return;
+      }
       await _attach(prepared);
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = '音频无法播放：$err');
     } finally {
-      if (mounted) setState(() => _starting = false);
+      if (mounted && generation == _generation) setState(() => _starting = false);
     }
   }
 
-  /// 下载后播放：带鉴权头取到本地再播，可取消。
+  /// 本地音频：直接把本地路径交给播放器。
+  Future<void> _startLocal() async {
+    if (_starting) return;
+    final int generation = _generation;
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+
+    try {
+      final PreparedPlayback prepared = await widget.source.preparePlayback(_platform);
+      if (!mounted || generation != _generation) {
+        await prepared.release();
+        return;
+      }
+      await _attach(prepared);
+    } catch (err) {
+      if (!mounted || generation != _generation) return;
+      setState(() => _error = '音频无法播放：${previewErrorMessage(err)}');
+    } finally {
+      if (mounted && generation == _generation) setState(() => _starting = false);
+    }
+  }
+
+  /// 云端「下载后播放」：带鉴权头取到临时文件再播，可取消。
   Future<void> _startDownloaded() async {
     if (_starting) return;
-    final ApiService api = ref.read(apiServiceProvider);
+    final int generation = _generation;
     final CancelToken token = CancelToken();
     _cancelToken = token;
     setState(() {
@@ -97,24 +152,22 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
     });
 
     try {
-      final PreparedPlayback prepared = await _platform.prepareDownloaded(
-        api.dio,
-        '/api/resources/${widget.resource.id}/file',
-        widget.resource.name,
+      final PreparedPlayback prepared = await widget.source.preparePlayback(
+        _platform,
         onProgress: (int received, int total) {
-          if (!mounted || total <= 0) return;
+          if (!mounted || generation != _generation || total <= 0) return;
           setState(() => _downloadProgress = received / total);
         },
         cancelToken: token,
       );
-      if (!mounted) {
+      if (!mounted || generation != _generation) {
         await prepared.release();
         return;
       }
       setState(() => _downloading = false);
       await _attach(prepared);
     } on DioException catch (err) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _downloading = false;
         _error = CancelToken.isCancel(err)
@@ -122,14 +175,16 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
             : '下载失败：${ApiService.toApiException(err).message}';
       });
     } catch (err) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _downloading = false;
         _error = '下载失败：$err';
       });
     } finally {
-      _cancelToken = null;
-      if (mounted) setState(() => _starting = false);
+      if (generation == _generation) {
+        _cancelToken = null;
+        if (mounted) setState(() => _starting = false);
+      }
     }
   }
 
@@ -138,6 +193,7 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
   }
 
   Future<void> _attach(PreparedPlayback prepared) async {
+    final int generation = _generation;
     final PreparedPlayback? previous = _prepared;
     if (previous != null) {
       previous.controller.removeListener(_onTick);
@@ -145,12 +201,21 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
       _controller = null;
       await previous.release();
     }
+    if (!mounted || generation != _generation) {
+      await prepared.release();
+      return;
+    }
 
     try {
       await prepared.controller.initialize();
+      if (!mounted || generation != _generation) {
+        await prepared.release();
+        return;
+      }
       prepared.controller.addListener(_onTick);
       await prepared.controller.play();
-      if (!mounted) {
+      if (!mounted || generation != _generation) {
+        prepared.controller.removeListener(_onTick);
         await prepared.release();
         return;
       }
@@ -160,7 +225,7 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
       });
     } catch (err) {
       await prepared.release();
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() => _error = '音频无法播放：$err');
     }
   }
@@ -190,7 +255,8 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
     final VideoPlayerController? controller = _controller;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final VaultColors vault = context.vaultColors;
-    final bool streaming = _platform.streamingSupported;
+    final bool local = widget.source.isLocal;
+    final bool streaming = !local && _platform.streamingSupported;
 
     return Center(
       child: Padding(
@@ -264,6 +330,12 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
                   ),
                   const SizedBox(height: 12),
                   TextButton(onPressed: _cancelDownload, child: const Text('取消')),
+                ] else if (local) ...<Widget>[
+                  FilledButton.icon(
+                    onPressed: !_starting ? _startLocal : null,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('播放'),
+                  ),
                 ] else ...<Widget>[
                   Wrap(
                     spacing: 12,
@@ -277,7 +349,7 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
                       ),
                       OutlinedButton.icon(
                         onPressed: !_starting ? _startDownloaded : null,
-                        icon: const Icon(Icons.download_rounded),
+                        icon: const Icon(Icons.download_outlined),
                         label: const Text('下载后播放'),
                       ),
                     ],
@@ -300,89 +372,98 @@ class _AudioPreviewState extends ConsumerState<AudioPreview> {
   }
 
   Widget _controls(BuildContext context, VideoPlayerController controller) {
-    final VideoPlayerValue value = controller.value;
-    final Duration duration = value.duration;
-    final Duration position = value.position;
-    final double max = duration.inMilliseconds.toDouble();
-    final double current = position.inMilliseconds.toDouble().clamp(0, max <= 0 ? 0 : max);
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (BuildContext context, VideoPlayerValue value, Widget? _) {
+        final Duration duration = value.duration;
+        final Duration position = value.position;
+        final double max = duration.inMilliseconds.toDouble();
+        final double current = position.inMilliseconds.toDouble().clamp(0, max <= 0 ? 0 : max);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Slider(
-          value: current,
-          min: 0,
-          max: max <= 0 ? 1 : max,
-          onChanged: max <= 0 ? null : _seekTo,
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return Column(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(
-              _formatDuration(position),
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 12,
-                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              ),
+            Slider(
+              value: current,
+              min: 0,
+              max: max <= 0 ? 1 : max,
+              onChanged: max <= 0 ? null : _seekTo,
             ),
-            Text(
-              _formatDuration(duration),
-              style: TextStyle(
-                color: scheme.onSurfaceVariant,
-                fontSize: 12,
-                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            IconButton(
-              icon: Icon(
-                value.volume > 0 ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-              ),
-              tooltip: value.volume > 0 ? '静音' : '取消静音',
-              onPressed: _toggleMute,
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              onPressed: _togglePlay,
-              icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-              label: Text(value.isPlaying ? '暂停' : '播放'),
-            ),
-            const SizedBox(width: 8),
-            PopupMenuButton<double>(
-              tooltip: '倍速',
-              initialValue: value.playbackSpeed,
-              onSelected: (double speed) => controller.setPlaybackSpeed(speed),
-              itemBuilder: (BuildContext context) => const <double>[0.5, 0.75, 1, 1.25, 1.5, 2]
-                  .map(
-                    (double s) => PopupMenuItem<double>(
-                      value: s,
-                      child: Text('${s}x'),
-                    ),
-                  )
-                  .toList(),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Text(
-                  '${value.playbackSpeed}x',
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Text(
+                  _formatDuration(position),
                   style: TextStyle(
-                    color: scheme.onSurface,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
                     fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
+                Text(
+                  _formatDuration(duration),
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 12,
+                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                IconButton(
+                  icon: Icon(
+                    value.volume > 0 ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  ),
+                  tooltip: value.volume > 0 ? '静音' : '取消静音',
+                  onPressed: _toggleMute,
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _togglePlay,
+                  icon: Icon(value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                  label: Text(value.isPlaying ? '暂停' : '播放'),
+                ),
+                const SizedBox(width: 8),
+                PopupMenuButton<double>(
+                  tooltip: '倍速',
+                  initialValue: value.playbackSpeed,
+                  onSelected: (double speed) => controller.setPlaybackSpeed(speed),
+                  itemBuilder: (BuildContext context) => const <double>[0.5, 0.75, 1, 1.25, 1.5, 2]
+                      .map(
+                        (double s) => PopupMenuItem<double>(
+                          value: s,
+                          child: Text('${s}x'),
+                        ),
+                      )
+                      .toList(),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          '${value.playbackSpeed}x',
+                          style: TextStyle(
+                            color: scheme.onSurface,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 

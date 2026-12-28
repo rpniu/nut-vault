@@ -47,6 +47,8 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   final ScrollController _scroll = ScrollController();
   DateTime? _lastBackAt;
   double _horizontalDragDx = 0;
+  bool _drawerTriggeredInDrag = false;
+  bool _dragStartedInLeftHalf = false;
   final Set<String> _selectedIds = <String>{};
   bool _batchDownloading = false;
 
@@ -82,104 +84,26 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     }
   }
 
+  /// 点开文件：本地与云端走同一个预览页，预览页内再按当前数据源解析来源。
   void _openFile(Resource file) {
+    final List<Resource> siblings;
     if (ref.read(browserSourceProvider) == BrowserSource.local) {
-      _openLocalFileMenu(file);
-      return;
+      siblings = listLocalDirectoryItems(
+        ref.read(localSavedProvider).value ?? const <SavedResource>[],
+        ref.read(localCurrentPathProvider),
+        ref.read(sortProvider),
+      );
+    } else {
+      siblings = ref.read(resourceListProvider).value?.items ?? const <Resource>[];
     }
-    final ResourceListState? data = ref.read(resourceListProvider).value;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PreviewPage(
           initial: file,
-          siblings: data?.items ?? const <Resource>[],
+          siblings: siblings,
         ),
       ),
     );
-  }
-
-  /// 本地文件点击菜单：支持导出另存为或删除本地副本。
-  Future<void> _openLocalFileMenu(Resource file) async {
-    final List<SavedResource> savedItems =
-        ref.read(localSavedProvider).value ?? const <SavedResource>[];
-    final int idx = savedItems.indexWhere((SavedResource e) => e.id == file.id);
-    if (idx < 0) return;
-    final SavedResource saved = savedItems[idx];
-
-    final String? action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (BuildContext context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  saved.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_move_outline),
-              title: const Text('另存为 / 导出'),
-              onTap: () => Navigator.of(context).pop('export'),
-            ),
-            ListTile(
-              leading: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
-              title: Text(
-                '删除本地副本',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              onTap: () => Navigator.of(context).pop('delete'),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || action == null) return;
-
-    if (action == 'export') {
-      try {
-        final String? destination = await ref.read(localSavedServiceProvider).exportOne(saved);
-        if (!mounted || destination == null) return;
-        _notify('已另存为到 $destination');
-      } on Object catch (err) {
-        if (mounted) _notify('导出失败：$err');
-      }
-      return;
-    }
-
-    if (action == 'delete') {
-      final bool? confirmed = await showDialog<bool>(
-        context: context,
-        builder: (BuildContext context) => AlertDialog(
-          title: const Text('删除本地副本'),
-          content: Text('确定删除「${saved.name}」的本地副本？这不会影响服务端原文件。'),
-          actions: <Widget>[
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('删除'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-      try {
-        await ref.read(localSavedProvider.notifier).deleteIds(<String>[saved.id]);
-        if (mounted) _notify('已删除本地副本');
-      } on Object catch (err) {
-        if (mounted) _notify('删除失败：$err');
-      }
-    }
   }
 
   void _goUp() {
@@ -222,6 +146,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
   Future<void> _refresh({bool showFeedback = false}) async {
     if (_selectedIds.isNotEmpty) setState(() => _selectedIds.clear());
     if (ref.read(browserSourceProvider) == BrowserSource.local) {
+      ref.read(confirmedEmptyDirsProvider.notifier).clearSource(BrowserSource.local);
       await ref.read(localSavedProvider.notifier).refresh();
       if (!mounted || !showFeedback) return;
       final AsyncValue<List<SavedResource>> next = ref.read(localSavedProvider);
@@ -233,11 +158,15 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       return;
     }
 
-    ref.invalidate(directoryChildrenProvider);
     await ref.read(resourceListProvider.notifier).refresh();
+    final AsyncValue<ResourceListState> next = ref.read(resourceListProvider);
+    if (!next.hasError) {
+      // 主列表刷新成功后再刷新侧栏目录树，避免断网时同时发起多路超时请求。
+      ref.read(confirmedEmptyDirsProvider.notifier).clearSource(BrowserSource.cloud);
+      ref.invalidate(directoryChildrenProvider);
+    }
     if (!mounted || !showFeedback) return;
 
-    final AsyncValue<ResourceListState> next = ref.read(resourceListProvider);
     if (next.hasError) {
       final Object error = next.error!;
       if (error is AuthExpiredException) return;
@@ -770,7 +699,28 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => _scaffoldKey.currentState?.openDrawer(),
               ),
-              title: Text(titleText),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (activePath == '/') ...<Widget>[
+                    Text(
+                      '/',
+                      style: TextStyle(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Text(
+                      titleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
               actions: <Widget>[
                 if (!isLocal)
                   IconButton(
@@ -786,21 +736,42 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
       drawer: _drawer(),
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => _horizontalDragDx = 0,
+        onHorizontalDragStart: (DragStartDetails details) {
+          _horizontalDragDx = 0;
+          _drawerTriggeredInDrag = false;
+          _dragStartedInLeftHalf =
+              details.globalPosition.dx <= MediaQuery.sizeOf(context).width * 0.5;
+        },
         onHorizontalDragUpdate: (DragUpdateDetails details) {
+          if (!_dragStartedInLeftHalf) return;
           _horizontalDragDx += details.delta.dx;
+          if (_drawerTriggeredInDrag) return;
+          if (_scaffoldKey.currentState?.isDrawerOpen ?? false) return;
+          if (_horizontalDragDx > 16) {
+            _drawerTriggeredInDrag = true;
+            _scaffoldKey.currentState?.openDrawer();
+          }
         },
         onHorizontalDragEnd: (DragEndDetails details) {
           final double velocity = details.primaryVelocity ?? 0;
           final double dx = _horizontalDragDx;
+          final bool alreadyTriggered = _drawerTriggeredInDrag;
+          final bool startedInLeftHalf = _dragStartedInLeftHalf;
           _horizontalDragDx = 0;
+          _drawerTriggeredInDrag = false;
+          _dragStartedInLeftHalf = false;
+          if (alreadyTriggered || !startedInLeftHalf) return;
           if (_scaffoldKey.currentState?.isDrawerOpen ?? false) return;
-          // 降低右滑呼出抽屉的距离与速度阈值（位移 > 32px 或轻快右滑且位移 > 12px），提升灵敏度。
-          if (dx > 32 || (velocity > 220 && dx > 12)) {
+          // 仅从左半屏起始的右滑呼出抽屉（滑动 > 16px 即触发，或轻快右滑且位移 > 6px）。
+          if (dx > 16 || (velocity > 150 && dx > 6)) {
             _scaffoldKey.currentState?.openDrawer();
           }
         },
-        onHorizontalDragCancel: () => _horizontalDragDx = 0,
+        onHorizontalDragCancel: () {
+          _horizontalDragDx = 0;
+          _drawerTriggeredInDrag = false;
+          _dragStartedInLeftHalf = false;
+        },
         child: _content(
           async: isLocal
               ? ref.watch(localSavedProvider).whenData((List<SavedResource> savedItems) {
@@ -1016,6 +987,10 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     required bool isLocal,
     required double topPadding,
   }) {
+    final bool signedIn = ref.watch(authProvider).status == AuthStatus.signedIn;
+    if (!isLocal && !signedIn) {
+      return _signedOutView(topPadding: topPadding);
+    }
     return RefreshIndicator(
       edgeOffset: topPadding,
       onRefresh: () => _refresh(showFeedback: true),
@@ -1029,6 +1004,45 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
           isLocal: isLocal,
         ),
       ),
+    );
+  }
+
+  Widget _signedOutView({required double topPadding}) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(24, topPadding + 16, 24, 24),
+      children: <Widget>[
+        const SizedBox(height: 90),
+        Center(
+          child: SquircleIconBadge(
+            icon: Icons.person_off_outlined,
+            color: scheme.primary,
+            size: 68,
+            iconSize: 32,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          '未登录',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '登录后可浏览和管理云端文件；也可在左侧切换到「本地」查看已保存内容',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 20),
+        Center(
+          child: FilledButton.icon(
+            onPressed: () => ref.read(authProvider.notifier).showLogin(),
+            icon: const Icon(Icons.login_rounded, size: 18),
+            label: const Text('前往登录'),
+          ),
+        ),
+      ],
     );
   }
 

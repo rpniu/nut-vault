@@ -1,80 +1,93 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_view/photo_view.dart';
 
-import '../../models/resource.dart';
-import '../../services/api_service.dart';
-import '../../services/providers.dart';
+import '../../services/preview_source.dart';
 
 /// 图片预览：双指或滚轮缩放、拖动平移、单击切换工具栏（决策 62）。
 ///
 /// 未放大时不接管平移手势，让外层 PageView 能左右切换；放大后才启用拖动。
-class ImagePreview extends ConsumerStatefulWidget {
+/// 图片源统一来自 [PreviewSource]：云端为带鉴权头的网络图，本地为本地文件图。
+class ImagePreview extends StatefulWidget {
   const ImagePreview({
     super.key,
-    required this.resource,
+    required this.source,
     required this.onTap,
   });
 
-  final Resource resource;
+  final PreviewSource source;
   final VoidCallback onTap;
 
   @override
-  ConsumerState<ImagePreview> createState() => _ImagePreviewState();
+  State<ImagePreview> createState() => _ImagePreviewState();
 }
 
-class _ImagePreviewState extends ConsumerState<ImagePreview> {
-  final TransformationController _transform = TransformationController();
-  bool _zoomed = false;
+class _ImagePreviewState extends State<ImagePreview> {
+  late Future<ImageProvider> _provider;
 
   @override
   void initState() {
     super.initState();
-    _transform.addListener(_onTransform);
+    _provider = widget.source.imageProvider();
   }
 
   @override
-  void dispose() {
-    _transform.removeListener(_onTransform);
-    _transform.dispose();
-    super.dispose();
+  void didUpdateWidget(covariant ImagePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.source, widget.source)) {
+      _provider = widget.source.imageProvider();
+    }
   }
 
-  /// 缩放超过 1 倍时启用平移，否则把水平拖动让给 PageView。
-  void _onTransform() {
-    final bool zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
-    if (zoomed != _zoomed && mounted) {
-      setState(() => _zoomed = zoomed);
-    }
+  void _retry() {
+    setState(() => _provider = widget.source.imageProvider());
+  }
+
+  Widget _loading() {
+    return const Center(child: CircularProgressIndicator());
+  }
+
+  Widget _failed(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+            const SizedBox(height: 12),
+            TextButton(onPressed: _retry, child: const Text('重试')),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ApiService api = ref.read(apiServiceProvider);
-    final String? token = ref.read(prefsProvider).accessToken;
-    final Map<String, String> headers = <String, String>{
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-    };
-
     return GestureDetector(
       onTap: widget.onTap,
-      child: PhotoViewGestureDetectorScope(
-        // 告诉 photo_view 外层是横向 PageView，未放大时把手势让给翻页。
-        axis: Axis.horizontal,
-        child: PhotoView(
-          imageProvider: NetworkImage(api.fileUrl(widget.resource.id), headers: headers),
-          backgroundDecoration: const BoxDecoration(color: Colors.black),
-          minScale: PhotoViewComputedScale.contained,
-          maxScale: PhotoViewComputedScale.covered * 3,
-          loadingBuilder: (BuildContext context, ImageChunkEvent? progress) {
-            return const Center(child: CircularProgressIndicator());
-          },
-          errorBuilder: (BuildContext context, Object error, StackTrace? stack) {
-            return const Center(
-              child: Text('图片加载失败', style: TextStyle(color: Colors.white70)),
-            );
-          },
-        ),
+      child: FutureBuilder<ImageProvider>(
+        future: _provider,
+        builder: (BuildContext context, AsyncSnapshot<ImageProvider> snapshot) {
+          if (snapshot.hasError) {
+            return _failed('图片加载失败：${previewErrorMessage(snapshot.error!)}');
+          }
+          final ImageProvider? provider = snapshot.data;
+          if (provider == null) return _loading();
+          return PhotoViewGestureDetectorScope(
+            // 告诉 photo_view 外层是横向 PageView，未放大时把手势让给翻页。
+            axis: Axis.horizontal,
+            child: PhotoView(
+              imageProvider: provider,
+              backgroundDecoration: const BoxDecoration(color: Colors.black),
+              minScale: PhotoViewComputedScale.contained,
+              maxScale: PhotoViewComputedScale.covered * 3,
+              loadingBuilder: (BuildContext context, ImageChunkEvent? progress) => _loading(),
+              errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
+                  _failed('图片加载失败'),
+            ),
+          );
+        },
       ),
     );
   }

@@ -1,7 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:video_player/video_player.dart';
 
-import 'playback_source_io.dart' as platform;
+import 'playback_source_stub.dart'
+    if (dart.library.io) 'playback_source_io.dart' as platform;
 
 /// 已准备好的播放源：控制器与它占用的本地资源。
 class PreparedPlayback {
@@ -33,6 +34,9 @@ abstract class PlaybackPlatform {
     ProgressCallback? onProgress,
     CancelToken? cancelToken,
   });
+
+  /// 本地文件播放：直接把本地路径交给播放后端，无需网络。
+  Future<PreparedPlayback> prepareLocalFile(String path);
 }
 
 /// 使用条件导入的系统实现。
@@ -62,5 +66,10 @@ class SystemPlaybackPlatform implements PlaybackPlatform {
       onProgress: onProgress,
       cancelToken: cancelToken,
     );
+  }
+
+  @override
+  Future<PreparedPlayback> prepareLocalFile(String path) {
+    return platform.prepareLocalFile(path);
   }
 }
