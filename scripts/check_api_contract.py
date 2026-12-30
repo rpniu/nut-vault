@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import glob
 import re
 import sys
 from pathlib import Path
@@ -44,10 +43,10 @@ def normalize_path(path: str) -> str:
 
 def read_impl_source() -> str:
     chunks = []
-    for file in sorted(glob.glob(str(API_DIR / "*.go"))):
-        if file.endswith("_test.go"):
+    for file in sorted(API_DIR.rglob("*.go")):
+        if file.name.endswith("_test.go"):
             continue
-        chunks.append(Path(file).read_text(encoding="utf-8"))
+        chunks.append(file.read_text(encoding="utf-8"))
     return "\n".join(chunks)
 
 
