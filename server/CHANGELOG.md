@@ -9,7 +9,7 @@
 - `internal/store` 新增 `ClearLoginAttemptsForUser`，`internal/auth` 新增 `ResetPasswordByUsername`。
 
 ### 优化
-- 登录限流由「连续失败 5 次硬锁定 15 分钟（返回 429）」改为**渐进式延迟**（暂不启用人机验证）：前 2 次失败无延迟，第 3 次起指数递增 `1s → 2s → 4s → 8s → 15s`，15 分钟无失败自动归零；仍按「用户名 + 来源 IP」双维度持久化在 `login_attempts` 表，不再硬性禁用管理员账号，旧库残留的 15 分钟锁定记录最多只等待 `15s`。
+- 登录限流由「连续失败 5 次硬锁定 15 分钟（返回 429）」改为**渐进式延迟**（暂不启用人机验证）：前 2 次失败无延迟，第 3 次起指数递增 `1s → 2s → 4s → 8s → 15s`，15 分钟无失败自动归零；仍按「用户名 + 来源 IP」双维度持久化在 `login_attempts` 表，并对同 key 并发请求串行化（`lockKey`）以及在请求断连时使用 `WithoutCancel` 防止绕过失败计数，不再硬性禁用管理员账号，旧库残留的 15 分钟锁定记录最多只等待 `15s`。
 
 ### 修复
 - 修复 `scripts/reset_password.py` 未解析 `.env` 可能写错数据库、Python `bcrypt` 默认生成 `$2b$` 与 Go 端 `$2a$` 不一致、缺少密码长度校验（8 字符 ~ 72 字节），以及重置后未解除 `disabled`、未递增 `token_version` 和未清理 `login_attempts` 的问题。

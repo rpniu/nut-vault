@@ -7,12 +7,12 @@
 - 所有接口以 `/api` 为前缀，默认端口 8080
 - 请求与响应均为 UTF-8；JSON 响应 `Content-Type: application/json; charset=utf-8`
 - 时间戳格式固定宽度 UTC：`2026-12-06T13:58:05.344770300Z`
-- **传输为 HTTP 明文**（决策 47），仅适用于可信局域网
+- **传输为 HTTP 明文**，仅适用于可信局域网
 - 错误响应体统一为 `{"error": "可直接展示的中文文案"}`
 
 ### 跨域
 
-Web 客户端与 API 可能不同源，因此所有响应带 CORS 头：
+前端与 API 可能不同源，因此所有响应带 CORS 头：
 
 | 响应头 | 值 |
 | --- | --- |
@@ -36,11 +36,11 @@ Authorization: Bearer <access token>
 | `401` | 未携带 token、token 无效或已过期 |
 | `403` | 已登录但权限不足（普通用户调用管理员接口），或账号待改密 |
 
-access token 为 JWT，短期有效；过期后用 refresh token 换新（决策 15）。
+access token 为 JWT，短期有效；过期后用 refresh token 换新。access token 载荷携带 `token_version`，服务端每次请求核对用户禁用状态与当前 `token_version`：账号禁用、删除、角色变更、改密或重置密码后，旧 access token 立即失效。
 
 ### 首次登录强制改密
 
-所有账号在以下三种情况下被标记为待改密（决策 24）：服务端自动创建的管理员、
+所有账号在以下三种情况下被标记为待改密：服务端自动创建的管理员、
 管理员创建的用户、管理员重置他人密码。标记为真的账号登录成功后，除
 `/api/auth/me`、`/api/auth/password`、`/api/auth/refresh`、`/api/auth/logout`
 外，其余接口一律返回 `403` `{"error": "请先修改密码"}`，直到调用
@@ -101,8 +101,8 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 | `status` | string | 固定 `ok` |
 | `resource_count` | int | 正式资源总数（不含待审核） |
 | `pending_count` | int | 待审核数量 |
-| `max_upload_bytes` | int | 单文件上限（决策 43，默认 2 GB） |
-| `chunk_size` | int | 分片大小（决策 73，默认 5 MB） |
+| `max_upload_bytes` | int | 单文件上限（默认 2 GB） |
+| `chunk_size` | int | 分片大小（默认 5 MB） |
 
 ---
 
@@ -128,7 +128,7 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 | 字段 | 说明 |
 | --- | --- |
 | `access_token` | JWT，每次请求带在 `Authorization` 头 |
-| `refresh_token` | 随机串，存数据库，退出、禁用、改密、改角色时删除 |
+| `refresh_token` | 随机串，存数据库；退出登录、禁用/删除账号、角色变更、改密或重置密码时删除 |
 | `expires_in` | access token 有效期（秒），默认 900 |
 | `user.must_change_password` | 为 `true` 时客户端应引导用户改密；见「首次登录强制改密」 |
 
@@ -140,13 +140,13 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 { "refresh_token": "b7f3..." }
 ```
 
-**响应 200** — 同登录响应的 token 部分。
+**响应 200** — 响应结构与登录响应相同（含 access token、refresh token、expires_in 与 user）。
 
 **响应 401** — refresh token 无效或已被删除（用户被禁用、已退出登录），客户端应跳登录页。
 
 ### `POST /api/auth/logout`
 
-删除当前用户的 refresh token。**响应 204**。
+删除当前用户的 refresh token。**响应 204**。退出登录只吊销 refresh token，不递增 `token_version`；未过期的 access token 在有效期内仍可通过校验，客户端应同时清除本地令牌。
 
 请求体可选：带 `{"refresh_token": "..."}` 时只删除该条，且仅限当前用户名下的令牌
 （删除他人令牌无效）；不带请求体时删除当前用户的全部 refresh token。
@@ -157,14 +157,13 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 
 ### `PATCH /api/auth/password`
 
-改自己的密码（决策 16，普通用户也可调用）。
+改自己的密码（普通用户也可调用）。
 
 ```json
 { "old_password": "...", "new_password": "..." }
 ```
 
-**响应 204**。成功后清除待改密标记，并**吊销该用户的全部 refresh token**，客户端必须
-重新登录以取得不带该标记的 access token。
+**响应 204**。成功后清除待改密标记、递增 `token_version` 并**吊销该用户的全部 refresh token**；已签发的旧 access token 立即失效，客户端必须重新登录以取得不带待改密标记的新 token。
 **响应 400** — 旧密码错误，或新密码不符合「密码规则」。
 
 ---
@@ -173,7 +172,7 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 
 ### `GET /api/resources`
 
-列表。目录与文件共用此接口，路径作为查询参数（决策 38、41）。
+列表。目录与文件共用此接口，路径作为查询参数。
 
 **查询参数**
 
@@ -186,7 +185,7 @@ access token 一起失效，即改密后拿到的 token 不再受该限制。
 | `order` | string | `asc` | `asc` / `desc` |
 | `q` | string | — | 搜索词，支持符号前缀语法（见下） |
 
-**搜索语法**（决策 30）
+**搜索语法**
 
 ```
 logo               文件名含 logo
@@ -196,7 +195,7 @@ logo               文件名含 logo
 logo #素材 :pdf    三者同时满足（AND）
 ```
 
-搜索时忽略 `path` 参数，在全库范围内查找。内容搜索仅覆盖纯文本文件（决策 31）。
+搜索时忽略 `path` 参数，在全库范围内查找。内容搜索仅覆盖纯文本文件。
 
 **响应 200**
 
@@ -237,12 +236,12 @@ logo #素材 :pdf    三者同时满足（AND）
 
 | 字段 | 说明 |
 | --- | --- |
-| `type` | `file` 或 `dir`，目录始终排在文件前（决策 40） |
+| `type` | `file` 或 `dir`，目录始终排在文件前 |
 | `next_cursor` | 下一页游标，为 `null` 表示到底 |
 | `has_more` | 是否还有下一页 |
 | `total` | 当前条件下的总数 |
 
-游标由排序键 + ID 组成（决策 39），不能跳页。
+游标由排序键 + ID 组成，不能跳页。
 
 ### `GET /api/resources/{id}`
 
@@ -261,14 +260,14 @@ logo #素材 :pdf    三者同时满足（AND）
 | --- | --- |
 | `name` | 重命名 |
 | `tags` | 整体替换，传 `[]` 清空 |
-| `path` | 移动到目标目录（决策 9：物理文件移动后同步改记录） |
+| `path` | 移动到目标目录（物理文件移动后同步改记录） |
 
 **响应 200** — 更新后的资源对象。
 **响应 409** — 目标位置已有同名资源。
 
 ### `DELETE /api/resources/{id}` · 管理员
 
-软删除，资源进回收站（决策 7、8）。目录连同子内容整树平移。
+软删除，资源进回收站。目录连同子内容整树平移。
 
 **响应 204**
 
@@ -287,7 +286,7 @@ logo #素材 :pdf    三者同时满足（AND）
 | `move` | `target_path` | 批量移动到目标目录 |
 | `tag` | `tags` | 批量打标签（追加而非替换） |
 
-**响应 200** — 逐项独立处理（决策 34），失败项不影响其他：
+**响应 200** — 逐项独立处理，失败项不影响其他：
 
 ```json
 {
@@ -363,8 +362,8 @@ logo #素材 :pdf    三者同时满足（AND）
 | `filename` | 是 | 原始文件名，服务端剥离路径部分 |
 | `size` | 是 | 文件总字节数 |
 | `path` | 否 | 目标目录，默认 `/` |
-| `on_conflict` | 否 | `reject`（默认）/ `rename`（决策 11） |
-| `hash` | 否 | 完整文件的 SHA-256，用于重复检测（决策 9）。传了则服务端可立即判断重复 |
+| `on_conflict` | 否 | `reject`（默认）/ `rename` |
+| `hash` | 否 | 完整文件的 SHA-256，用于重复检测。传了则服务端可立即判断重复 |
 
 **响应 201**
 
@@ -378,7 +377,7 @@ logo #素材 :pdf    三者同时满足（AND）
 }
 ```
 
-**响应 409** — 内容重复（决策 9）：
+**响应 409** — 内容重复：
 
 ```json
 {
@@ -388,7 +387,7 @@ logo #素材 :pdf    三者同时满足（AND）
 ```
 
 **响应 413** — `{"error": "上传体积超过上限 2GB"}`
-**响应 507** — `{"error": "磁盘空间不足"}`（决策 46）
+**响应 507** — `{"error": "磁盘空间不足"}`
 
 ### `PUT /api/uploads/{upload_id}/chunks/{index}`
 
@@ -398,7 +397,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 **响应 200** — `{"index": 0, "received": 5242880}`
 **响应 400** — 分片大小不符
-**响应 410** — 会话已过期（24 小时，决策 73）
+**响应 410** — 会话已过期（24 小时）
 
 ### `GET /api/uploads/{upload_id}`
 
@@ -421,7 +420,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 | `status` | 含义 |
 | --- | --- |
-| `pending` | 普通用户上传，落 `.pending/` 待审核（决策 56、74） |
+| `pending` | 普通用户上传，落 `.pending/` 待审核 |
 | `active` | 管理员上传，直接入库 |
 
 **响应 400** — 分片不完整
@@ -471,7 +470,7 @@ logo #素材 :pdf    三者同时满足（AND）
 { "reason": "尺寸不符合要求" }
 ```
 
-驳回即删除文件（决策 56）。**响应 204**。
+驳回即删除文件。**响应 204**。
 
 ---
 
@@ -479,9 +478,9 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/resources/{id}/file[?download=1][&exp=<unix>&sig=<hex>]`
 
-预览与下载共用（决策 26、27）。由 `http.ServeContent` 输出，自动处理 Range 与条件请求。
+预览与下载共用。由 `http.ServeContent` 输出，自动处理 Range 与条件请求。
 
-鉴权方式二选一：常规 `Authorization: Bearer <access token>` 请求头，或由 `POST /api/resources/{id}/file-ticket` 签发的短时效签名查询参数 `exp` 与 `sig`（供浏览器 `<video>` / `<audio>` 原生流式请求使用）。签名绑定 `id` 与过期时间戳，篡改或过期返回 `401`。
+鉴权方式二选一：常规 `Authorization: Bearer <access token>` 请求头，或由 `POST /api/resources/{id}/file-ticket` 签发的短时效签名查询参数 `exp` 与 `sig`（供无法携带 `Authorization` 请求头的播放器进行流式分段请求）。签名绑定 `id` 与过期时间戳，篡改或过期返回 `401`。
 
 **响应头**
 
@@ -507,7 +506,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `POST /api/resources/{id}/file-ticket`
 
-需登录。为指定文件生成短时效（15 分钟）签名 URL，供浏览器 `<video>` / `<audio>` 在无法携带 `Authorization` 请求头时进行流式分段播放。
+需登录。为指定文件生成短时效（15 分钟）签名 URL，供无法携带 `Authorization` 请求头的播放器进行流式分段播放。
 
 **响应 200**
 
@@ -522,7 +521,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/resources/{id}/thumb?w=256`
 
-按需生成并缓存 JPEG（决策 28）。宽度收敛到 32~1024，只缩小不放大。
+按需生成并缓存 JPEG。宽度收敛到 32~1024，只缩小不放大。
 支持 jpg/png/gif/webp 图片，以及 `model.KindOf` 归类为 video 的 mp4/mkv/avi/mov/wmv/flv/webm/m4v/mpg/mpeg/ts 文件。
 
 源图单边超过 8192 像素或总像素超过 64 MP 时不生成缩略图，按「不支持」返回 404；
@@ -542,7 +541,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/resources/{id}/archive`
 
-列出压缩包内目录树（决策 19、22）。
+列出压缩包内目录树。
 
 **密码**：加密包需要，优先用请求头 `X-Archive-Password`；查询参数 `password` 保留兼容
 （旧客户端与已分享的链接），两者都提供时以请求头为准。
@@ -570,7 +569,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/resources/{id}/archive/entry?path=docs/readme.md&password=xxx`
 
-流式读取压缩包内某个文件（不落盘，决策 19）。响应同「文件内容」一节，支持 Range。
+流式读取压缩包内某个文件（不落盘）。响应同「文件内容」一节，支持 Range。
 密码同列表接口，优先用请求头 `X-Archive-Password`；同时读取的条目数上限为 4，超出的请求排队。
 
 **响应 404** — 压缩包内无此路径
@@ -582,7 +581,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/resources/{id}/secret`
 
-取出该资源加密密码的密文（决策 21、67）。
+取出该资源加密密码的密文。
 
 **响应 200**
 
@@ -636,14 +635,14 @@ logo #素材 :pdf    三者同时满足（AND）
 }
 ```
 
-`threshold_exceeded` 为 `true` 时管理页顶部告警（决策 45）。
+`threshold_exceeded` 为 `true` 时管理页顶部告警。
 
 ### `POST /api/trash/{id}/restore`
 
 还原到 `original_path`。
 
 **响应 200** — `{"resource": { ... }}`
-**响应 409** — `{"error": "原路径已被占用"}`（决策 35）
+**响应 409** — `{"error": "原路径已被占用"}`
 
 ### `DELETE /api/trash/{id}`
 
@@ -659,7 +658,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `GET /api/consistency/diff`
 
-触发扫描并返回差异清单（决策 5、6）。启动时会自动扫描一次，差异结果缓存。
+触发扫描并返回差异清单。启动时会自动扫描一次，差异结果缓存。
 
 **响应 200**
 
@@ -696,7 +695,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### `POST /api/consistency/resolve`
 
-逐条处理（决策 6、36）。
+逐条处理。
 
 ```json
 { "diff_id": 1, "action": "register" }
@@ -753,7 +752,7 @@ logo #素材 :pdf    三者同时满足（AND）
 ```
 
 带 `password` 时重置密码并把该用户标记为待改密；不带则不改密码、不动该标记。
-禁用用户时同步删除其全部 refresh token（决策 15）。**响应 204**。
+禁用、修改角色或重置密码时同步递增 `token_version` 并删除该用户的全部 refresh token，旧 access token 立即失效。**响应 204**。
 
 ### `DELETE /api/users/{id}`
 
@@ -790,7 +789,7 @@ logo #素材 :pdf    三者同时满足（AND）
 
 `action` 取值：`resource.create` / `resource.update` / `resource.delete` / `resource.move` / `resource.tag` / `pending.approve` / `pending.reject` / `trash.restore` / `trash.purge` / `consistency.resolve` / `user.create` / `user.update` / `user.delete` / `auth.login`。
 
-读操作（浏览、搜索、预览、下载）不记录（决策 37）。
+读操作（浏览、搜索、预览、下载）不记录。
 
 ---
 
@@ -851,7 +850,7 @@ logo #素材 :pdf    三者同时满足（AND）
 | `size` | int | 字节数 |
 | `hash` | string | `sha256:<hex>` |
 | `tags` | array\<string\> | 无标签时为 `[]` 而非 `null` |
-| `encrypted` | bool | 加密压缩包为 `true`；PDF 暂未检测，恒为 `false` |
+| `encrypted` | bool | 加密压缩包或加密 PDF 为 `true`，其余为 `false` |
 | `item_count` | int | 仅目录：直接子项数量 |
 | `created_at` | string | 固定宽度 UTC |
 | `updated_at` | string | 固定宽度 UTC |
@@ -877,16 +876,18 @@ logo #素材 :pdf    三者同时满足（AND）
 
 ### 预览切换列表
 
-列表页用游标分页加载（50 条/页）。进入预览页时另调一次列表接口拉取当前条件下的完整有序列表（决策 63），保证左右切换范围完整。
+列表页用游标分页加载（50 条/页）。进入预览页时另调一次列表接口拉取当前条件下的完整有序列表，保证左右切换范围完整。
 
 ### token 续期
 
 请求返回 `401` 时，客户端用 refresh token 调 `/api/auth/refresh`；成功则重放原请求，失败则跳登录页。
 
-### 加密文件预览
+### 加密压缩包预览
 
-1. `GET /api/resources/{id}` 看 `encrypted` 字段
-2. `GET /api/resources/{id}/secret` 取密文
-3. 客户端用登录密码派生密钥解密出明文密码
-4. 带上密码调压缩包或 PDF 预览接口
-5. 首次输入密码后 `PUT /api/resources/{id}/secret` 存回服务端
+1. `GET /api/resources/{id}` 看 `encrypted` 字段（压缩包在首次列目录时识别并回写）
+2. `GET /api/resources/{id}/secret` 取密文；客户端用登录密码派生密钥解密得到明文密码
+3. 通过 `X-Archive-Password` 请求头调用 `GET /api/resources/{id}/archive` 或 `/archive/entry`
+4. 首次输入密码后 `PUT /api/resources/{id}/secret` 存回服务端
+5. 未提供密码返回 `400`「需要密码」，密码错误返回 `403`；服务端不保存明文密码
+
+加密 PDF 仅通过 `encrypted` 字段标识，客户端暂未提供应用内密码解锁预览流程。
