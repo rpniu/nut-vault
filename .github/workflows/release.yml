@@ -131,7 +131,7 @@ jobs:
       - name: 以标签命名产物
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/nutvault-client-${GITHUB_REF_NAME#v}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/nutvault-client-${GITHUB_REF_NAME#v}-android-universal.apk"
         working-directory: client
 
       - uses: actions/upload-artifact@v7
@@ -174,7 +174,7 @@ jobs:
         run: |
           $v = $env:GITHUB_REF_NAME -replace '^v', ''
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-client-$v-windows.zip"
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/nutvault-client-$v-windows-x64.zip"
         working-directory: client
 
       - uses: actions/upload-artifact@v7

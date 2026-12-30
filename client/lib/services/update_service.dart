@@ -95,7 +95,7 @@ class UpdateCheckResult {
   final AppReleaseInfo release;
   final bool hasUpdate;
 
-  /// 匹配当前平台的可下载产物（Android 为 `.apk`，Windows 为 `-windows.zip`）。
+  /// 匹配当前平台的可下载产物（Android 为 `-android-universal.apk` / `.apk`，Windows 为 `-windows-x64.zip` / `-windows.zip`）。
   final ReleaseAsset? asset;
 
   /// 配套的 SHA-256 校验文件（如 `SHA256SUMS.txt` 或 `<asset>.sha256`）。
@@ -192,10 +192,16 @@ int compareVersions(String a, String b) {
 /// 按目标平台匹配 GitHub Release 中对应的客户端安装包。
 ///
 /// 命名契约见 `.github/workflows/release.yml`：
-/// - Android：`nutvault-client-<ver>.apk`
-/// - Windows：`nutvault-client-<ver>-windows.zip`
+/// - Android：`nutvault-client-<ver>-android-universal.apk`（兼容旧版 `.apk`）
+/// - Windows：`nutvault-client-<ver>-windows-x64.zip`（兼容旧版 `-windows.zip`）
 ReleaseAsset? selectAssetForPlatform(List<ReleaseAsset> assets, TargetPlatform platform) {
   if (platform == TargetPlatform.android) {
+    for (final ReleaseAsset asset in assets) {
+      final String lower = asset.name.toLowerCase();
+      if (lower.endsWith('-android-universal.apk') && lower.contains('nutvault-client')) {
+        return asset;
+      }
+    }
     for (final ReleaseAsset asset in assets) {
       final String lower = asset.name.toLowerCase();
       if (lower.endsWith('.apk') && lower.contains('nutvault-client')) {
@@ -209,6 +215,12 @@ ReleaseAsset? selectAssetForPlatform(List<ReleaseAsset> assets, TargetPlatform p
   }
 
   if (platform == TargetPlatform.windows) {
+    for (final ReleaseAsset asset in assets) {
+      final String lower = asset.name.toLowerCase();
+      if (lower.endsWith('-windows-x64.zip') && lower.contains('client')) {
+        return asset;
+      }
+    }
     for (final ReleaseAsset asset in assets) {
       final String lower = asset.name.toLowerCase();
       if (lower.endsWith('.zip') && lower.contains('client') && lower.contains('windows')) {

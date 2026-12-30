@@ -41,6 +41,7 @@
 - 合并 Markdown 渲染至 `MarkdownView` 并移除旧的 `simple_markdown.dart`。
 - 代码预览支持大文件虚拟化、独立行号列与复制全文；`TextPreview` 改为自适应行号分隔线。
 - 取消追踪构建产物 `server/internal/api/webui/` 目录（加入 `.gitignore`，改由构建脚本/CI 生成）。
+- 统一发布流水线客户端产物命名并标明架构（Android `-android-universal.apk` / Windows `-windows-x64.zip`），同时在更新服务中保留旧版 `.apk` 与 `-windows.zip` 匹配兜底。
 
 ### 修复
 - 修复重新登录按钮在部分状态下无法跳转回登录页的问题。

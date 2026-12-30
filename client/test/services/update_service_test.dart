@@ -33,9 +33,14 @@ void main() {
         size: 1000,
       ),
       ReleaseAsset(
-        name: 'nutvault-client-1.2.0.apk',
+        name: 'nutvault-client-1.2.0-android-universal.apk',
         downloadUrl: 'mock://client.apk',
         size: 2000,
+      ),
+      ReleaseAsset(
+        name: 'nutvault-client-1.2.0-windows-x64.zip',
+        downloadUrl: 'mock://client-win-x64.zip',
+        size: 3000,
       ),
       ReleaseAsset(
         name: 'nutvault-client-1.2.0-windows.zip',
@@ -49,18 +54,44 @@ void main() {
       ),
     ];
 
-    test('Android 匹配 client apk', () {
+    test('Android 匹配 client apk（兼容 -android-universal.apk 与旧版 .apk）', () {
       final ReleaseAsset? picked = selectAssetForPlatform(assets, TargetPlatform.android);
-      expect(picked?.name, 'nutvault-client-1.2.0.apk');
+      expect(picked?.name, 'nutvault-client-1.2.0-android-universal.apk');
+
+      const List<ReleaseAsset> legacyAssets = <ReleaseAsset>[
+        ReleaseAsset(
+          name: 'nutvault-client-1.1.0.apk',
+          downloadUrl: 'mock://client-legacy.apk',
+          size: 2000,
+        ),
+      ];
+      final ReleaseAsset? legacyPicked = selectAssetForPlatform(legacyAssets, TargetPlatform.android);
+      expect(legacyPicked?.name, 'nutvault-client-1.1.0.apk');
     });
 
-    test('Windows 匹配 client windows zip 且忽略 server 包', () {
+    test('Windows 优先匹配 -windows-x64.zip，兼容旧版 -windows.zip 且忽略 server 包', () {
       final ReleaseAsset? picked = selectAssetForPlatform(assets, TargetPlatform.windows);
-      expect(picked?.name, 'nutvault-client-1.2.0-windows.zip');
+      expect(picked?.name, 'nutvault-client-1.2.0-windows-x64.zip');
+
+      const List<ReleaseAsset> legacyAssets = <ReleaseAsset>[
+        ReleaseAsset(
+          name: 'nutvault-server-1.1.0-windows-amd64.zip',
+          downloadUrl: 'mock://server.zip',
+          size: 1000,
+        ),
+        ReleaseAsset(
+          name: 'nutvault-client-1.1.0-windows.zip',
+          downloadUrl: 'mock://client-win-legacy.zip',
+          size: 3000,
+        ),
+      ];
+      final ReleaseAsset? legacyPicked = selectAssetForPlatform(legacyAssets, TargetPlatform.windows);
+      expect(legacyPicked?.name, 'nutvault-client-1.1.0-windows.zip');
     });
 
     test('匹配配套 SHA256SUMS.txt 校验文件', () {
-      final ReleaseAsset? checksum = selectChecksumAsset(assets, 'nutvault-client-1.2.0.apk');
+      final ReleaseAsset? checksum =
+          selectChecksumAsset(assets, 'nutvault-client-1.2.0-android-universal.apk');
       expect(checksum?.name, 'SHA256SUMS.txt');
     });
   });
