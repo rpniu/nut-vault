@@ -274,9 +274,6 @@ jobs:
       - name: 从 CHANGELOG.md 提取当前版本更新日志
         id: changelog
         run: |
-          if [ -f CHANGELOG.md ]; then
-            cp CHANGELOG.md dist/CHANGELOG.md
-          fi
           python3 scripts/extract_changelog.py --version "$GITHUB_REF_NAME" --output release-notes.md
           if [ -s release-notes.md ]; then
             echo "has_notes=true" >> "$GITHUB_OUTPUT"

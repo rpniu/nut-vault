@@ -254,14 +254,6 @@ ReleaseAsset? selectChecksumAsset(List<ReleaseAsset> assets, String targetAssetN
   return null;
 }
 
-/// 从 Release 产物列表中查找随版本上传的 `CHANGELOG.md` 文件。
-ReleaseAsset? selectChangelogAsset(List<ReleaseAsset> assets) {
-  for (final ReleaseAsset asset in assets) {
-    if (asset.name.toLowerCase() == 'changelog.md') return asset;
-  }
-  return null;
-}
-
 /// 从 `sha256sum` 输出文本中解析指定文件名的期望摘要（小写 64 位十六进制）。
 String? parseSha256ForAsset(String content, String fileName) {
   final String targetLower = fileName.trim().toLowerCase();
@@ -360,35 +352,6 @@ class UpdateService {
 
   String get latestReleaseApiUrl => 'https://api.github.com/repos/$repo/releases/latest';
 
-  /// 当 Release 正文为空时，尝试从随版本上传的 `CHANGELOG.md` 产物中提取对应版本说明。
-  Future<String> _fetchChangelogFromAsset(
-    AppReleaseInfo release, {
-    CancelToken? cancelToken,
-  }) async {
-    final ReleaseAsset? changelogAsset = selectChangelogAsset(release.assets);
-    if (changelogAsset == null) return '';
-    try {
-      final Response<String> response = await _dio.get<String>(
-        changelogAsset.downloadUrl,
-        cancelToken: cancelToken,
-        options: Options(
-          responseType: ResponseType.plain,
-          sendTimeout: const Duration(seconds: 4),
-          receiveTimeout: const Duration(seconds: 6),
-          headers: <String, String>{'User-Agent': 'NutVault-Client/$currentVersion'},
-        ),
-      );
-      final String? raw = response.data;
-      if (raw == null || raw.trim().isEmpty) return '';
-      return extractChangelogSection(raw, release.version);
-    } on DioException catch (err) {
-      if (CancelToken.isCancel(err)) rethrow;
-      return '';
-    } on Object {
-      return '';
-    }
-  }
-
   /// 查询 GitHub Releases 最新正式发行版，并匹配当前平台安装包与校验文件。
   Future<UpdateCheckResult> checkForUpdate({CancelToken? cancelToken}) async {
     try {
@@ -406,15 +369,9 @@ class UpdateService {
       if (data is! Map<String, dynamic>) {
         throw const UpdateException('更新源返回格式异常');
       }
-      AppReleaseInfo release = AppReleaseInfo.fromJson(data);
+      final AppReleaseInfo release = AppReleaseInfo.fromJson(data);
       if (release.tagName.isEmpty) {
         throw const UpdateException('未获取到有效的发行版本号');
-      }
-      if (release.body.trim().isEmpty) {
-        final String fallbackNotes = await _fetchChangelogFromAsset(release, cancelToken: cancelToken);
-        if (fallbackNotes.isNotEmpty) {
-          release = release.copyWith(body: fallbackNotes);
-        }
       }
       final bool hasUpdate = compareVersions(release.version, currentVersion) > 0;
       final ReleaseAsset? asset = selectAssetForPlatform(release.assets, _effectivePlatform);
