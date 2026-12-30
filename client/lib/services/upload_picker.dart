@@ -14,7 +14,7 @@ class PickedEntry {
 
   final String name;
 
-  /// 本地路径；Web 端与部分移动端来源为 null。
+  /// 本地路径；没有本地路径的来源为 null。
   final String? path;
 
   /// 原生选择器报告的长度，不做 I/O；未报告时为 null。

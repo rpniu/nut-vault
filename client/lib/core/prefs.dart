@@ -15,7 +15,7 @@ class Prefs {
 
   final SharedPreferences _prefs;
 
-  /// 本次会话的登录密码，只驻留内存，用于派生密码托管的密钥（决策 67）。
+  /// 本次会话的登录密码，只驻留内存，用于派生密码托管的密钥。
   ///
   /// 不落盘：进程退出或重新登录后需要重新输入，这是托管方案的安全前提。
   String? sessionPassword;
@@ -66,7 +66,7 @@ class Prefs {
     }
   }
 
-  /// 缓存用户信息（含待改密标记，决策 24），避免离线或冷启动时展示过期信息。
+  /// 缓存用户信息（含待改密标记），避免离线或冷启动时展示过期信息。
   Future<void> saveUser(User current) {
     return _prefs.setString(
       PrefsKeys.user,

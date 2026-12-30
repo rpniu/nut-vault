@@ -23,7 +23,7 @@ import (
 
 const (
 	shutdownTimeout = 10 * time.Second
-	// uploadCleanupInterval 是过期上传会话的清理间隔（决策 73）。
+	// uploadCleanupInterval 是过期上传会话的清理间隔。
 	uploadCleanupInterval = time.Hour
 )
 
@@ -59,7 +59,7 @@ func run() error {
 		return fmt.Errorf("初始化鉴权失败: %w", err)
 	}
 
-	// 用户表为空时创建管理员，初始密码只在启动日志中出现一次（决策 13）。
+	// 用户表为空时创建管理员，初始密码只在启动日志中出现一次。
 	password, created, err := authSvc.EnsureAdmin(context.Background())
 	if err != nil {
 		return fmt.Errorf("初始化管理员账号失败: %w", err)
@@ -67,7 +67,7 @@ func run() error {
 
 	apiSrv := api.New(cfg, st, authSvc)
 
-	// 启动时扫描一次元数据与磁盘的一致性，只列出差异，不做任何改动（决策 5）。
+	// 启动时扫描一次元数据与磁盘的一致性，只列出差异，不做任何改动。
 	if count, err := apiSrv.ScanConsistency(context.Background()); err != nil {
 		log.Printf("启动时一致性扫描失败: %v", err)
 	} else if count > 0 {
@@ -89,7 +89,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// 过期上传会话在启动时清理一次，之后按固定间隔在后台清理（决策 73）。
+	// 过期上传会话在启动时清理一次，之后按固定间隔在后台清理。
 	go func() {
 		cleanup := func() {
 			cleaned, err := apiSrv.CleanupExpiredUploads(context.Background())

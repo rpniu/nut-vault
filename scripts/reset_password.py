@@ -176,7 +176,7 @@ def reset_local(args: argparse.Namespace) -> int:
     print(f"已重置：{args.username}（id={uid}，数据库：{db_path}）")
     print("已启用账号、吊销全部旧令牌、清空登录失败/延迟记录，下次登录需先改密。")
     print("注意：改密码后，此前用登录密码派生密钥托管的压缩包密码密文将无法解密，"
-          "重新打开加密包时需重输密码并覆盖托管（决策 67）。")
+          "重新打开加密包时需重输密码并覆盖托管。")
     return 0
 
 
@@ -246,7 +246,7 @@ def api_change(args: argparse.Namespace) -> int:
         return 1
     print(f"已修改：{label}")
     print("该账号的 refresh token 已全部吊销，需重新登录。")
-    print("注意：托管的压缩包密码密文无法再用新密码解密，需重新输入并覆盖托管（决策 67）。")
+    print("注意：托管的压缩包密码密文无法再用新密码解密，需重新输入并覆盖托管。")
     return 0
 
 

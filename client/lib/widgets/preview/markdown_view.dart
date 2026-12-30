@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'code_highlight.dart';
 
-/// 轻量 Markdown 渲染（决策 65 的文本预览增强，亦用于设置页更新日志展示）。
+/// 轻量 Markdown 渲染（文本预览增强，亦用于设置页更新日志展示）。
 ///
 /// 不引入第三方 Markdown 依赖，只做常见语法的排版：标题、段落、列表、引用、
 /// 分隔线、围栏代码块（带语法着色）与行内代码/粗体/斜体/删除线/链接。

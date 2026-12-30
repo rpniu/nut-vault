@@ -32,7 +32,7 @@ class AuthState {
   final User? user;
 }
 
-/// 登录态管理（决策 60）。
+/// 登录态管理。
 ///
 /// 启动时若本地有令牌，先取当前用户：成功直接进主页；令牌失效时由接口层自动
 /// 续期，续期失败才回到登录页。网络不可达时先用缓存用户进入，避免离线打不开。
@@ -135,7 +135,7 @@ class AuthNotifier extends Notifier<AuthState> {
 final NotifierProvider<AuthNotifier, AuthState> authProvider =
     NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
 
-/// 主题模式，修改后立即生效并持久化（决策 58）。
+/// 主题模式，修改后立即生效并持久化。
 class ThemeModeNotifier extends Notifier<ThemeMode> {
   @override
   ThemeMode build() => ref.watch(prefsProvider).themeMode;

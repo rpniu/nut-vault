@@ -12,7 +12,7 @@ type Identity struct {
 	UserID   int64
 	Username string
 	Role     string
-	// MustChangePassword 取自 token 载荷，供 /api/auth/me 返回（决策 24）。
+	// MustChangePassword 取自 token 载荷，供 /api/auth/me 返回。
 	MustChangePassword bool
 }
 

@@ -46,7 +46,7 @@ func Recover(next http.Handler) http.Handler {
 	})
 }
 
-// Log 记录访问日志。读操作不写入操作日志（决策 37），此处仅为运行日志。
+// Log 记录访问日志。读操作不写入操作日志，此处仅为运行日志。
 func Log(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

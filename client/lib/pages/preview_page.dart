@@ -21,7 +21,7 @@ import '../widgets/preview/text_preview.dart';
 import '../widgets/preview/video_preview.dart';
 import '../widgets/tip_popup.dart';
 
-/// 预览页：在当前列表内左右切换，顶部采用悬浮 Liquid Glass 控制栏（决策 62、63）。
+/// 预览页：在当前列表内左右切换，顶部采用悬浮 Liquid Glass 控制栏。
 ///
 /// 云端与本地资源共用这一套预览界面：页面只通过 [PreviewSourceFactory] 把资源
 /// 解析成 [PreviewSource]，各预览组件不直接访问接口或本地文件系统。
@@ -71,7 +71,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     }
     _controller = PageController(initialPage: _index);
 
-    // 进入预览时拉取当前条件下的完整有序列表（决策 63）。本地列表由浏览页直接传入，无需拉取。
+    // 进入预览时拉取当前条件下的完整有序列表。本地列表由浏览页直接传入，无需拉取。
     if (_factory.loadsRemoteList) {
       Future<void>.microtask(_loadFullList);
     }

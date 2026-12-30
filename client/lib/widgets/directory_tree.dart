@@ -108,7 +108,7 @@ class ConfirmedEmptyDirsNotifier extends Notifier<Set<String>> {
 final NotifierProvider<ConfirmedEmptyDirsNotifier, Set<String>> confirmedEmptyDirsProvider =
     NotifierProvider<ConfirmedEmptyDirsNotifier, Set<String>>(ConfirmedEmptyDirsNotifier.new);
 
-/// 侧边栏目录树：云端与本地共用同一套渲染代码，仅数据源环境不同（决策 51、53）。
+/// 侧边栏目录树：云端与本地共用同一套渲染代码，仅数据源环境不同。
 ///
 /// 「位置」分组默认收束为一行显示当前数据源，点击展开切换另一源；
 /// 下方「文件夹」分组支持**单击展开/折叠目录、双击跳转到目录**。
@@ -209,7 +209,7 @@ class _DirectoryTreeState extends ConsumerState<DirectoryTree> {
     );
 
     // 云端模式下直接同步主列表的加载与网络错误态：
-    // 主页加载/重试时侧边栏同步转圈，主页报错时侧边栏同步报错，不再出现一边报错一边转圈。
+    // 主页加载/重试时侧边栏同步转圈，主页报错时侧边栏同步报错，避免两侧状态不一致。
     final ({bool loading, ApiException? networkError}) mainListSync = isCloud
         ? ref.watch(
             resourceListProvider.select((AsyncValue<ResourceListState> s) {
@@ -698,7 +698,7 @@ class _DirectoryNode extends ConsumerWidget {
   }
 }
 
-/// 面包屑导航（决策 52）。
+/// 面包屑导航。
 class BreadcrumbsBar extends ConsumerWidget {
   const BreadcrumbsBar({super.key});
 

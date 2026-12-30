@@ -83,7 +83,7 @@ func (s *Server) handleRestoreTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 原路径已被占用时拒绝，由管理员决定改名或先移走现有文件（决策 35）。
+	// 原路径已被占用时拒绝，由管理员决定改名或先移走现有文件。
 	taken, err := s.pathTaken(r.Context(), cur.Path)
 	if err != nil {
 		writeAPIError(w, err)
@@ -198,7 +198,7 @@ func (s *Server) purgeTrashItem(ctx context.Context, cur *model.Resource) error 
 		return mapStoreError(err)
 	}
 
-	// 物理删除前重新确认原路径未被活跃记录占用（决策 35 同款冲突语义）：删除与
+	// 物理删除前重新确认原路径未被活跃记录占用（与回收站还原保持相同的冲突语义）：删除与
 	// 冲突检查之间没有跨两者的锁，这是缩小窗口而非消除窗口；记录侧的兜底由
 	// PurgeTree 的 deleted_at IS NOT NULL 过滤保证，活跃记录不会被删。
 	taken, err := s.pathTaken(ctx, cur.Path)
@@ -220,7 +220,7 @@ func (s *Server) purgeTrashItem(ctx context.Context, cur *model.Resource) error 
 		return mapStoreError(err)
 	}
 
-	// 缩略图随资源生命周期同步清理（决策 50）。
+	// 缩略图随资源生命周期同步清理。
 	s.removeThumbs(tree...)
 	return nil
 }

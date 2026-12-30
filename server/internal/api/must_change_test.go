@@ -7,7 +7,7 @@ import (
 	"nutvault/internal/auth"
 )
 
-// loginPending 创建用户并登录，返回仍带待改密标记的 access token（决策 24）。
+// loginPending 创建用户并登录，返回仍带待改密标记的 access token。
 func loginPending(t *testing.T, srv *Server, au *auth.Service, username, password, role string) string {
 	t.Helper()
 	if _, err := au.CreateUser(t.Context(), username, password, role); err != nil {
@@ -20,7 +20,7 @@ func loginPending(t *testing.T, srv *Server, au *auth.Service, username, passwor
 	return tokens.AccessToken
 }
 
-// TestMustChangePasswordBlocksBusinessAPIs 验证待改密账号访问业务接口被拦截（决策 24）。
+// TestMustChangePasswordBlocksBusinessAPIs 验证待改密账号访问业务接口被拦截。
 func TestMustChangePasswordBlocksBusinessAPIs(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	token := loginPending(t, srv, au, "alice", "secret123", auth.RoleUser)
@@ -44,7 +44,7 @@ func TestMustChangePasswordBlocksBusinessAPIs(t *testing.T) {
 	}
 }
 
-// TestMustChangePasswordAllowsAuthAPIs 验证待改密账号仍可访问登录态与改密接口（决策 24）。
+// TestMustChangePasswordAllowsAuthAPIs 验证待改密账号仍可访问登录态与改密接口。
 //
 // 放行续期是为了避免 access token 过期后无法换新而被卡死。
 func TestMustChangePasswordAllowsAuthAPIs(t *testing.T) {
@@ -68,7 +68,7 @@ func TestMustChangePasswordAllowsAuthAPIs(t *testing.T) {
 	}
 }
 
-// TestMustChangePasswordClearedAfterChange 验证改密后重新登录即解除限制（决策 24）。
+// TestMustChangePasswordClearedAfterChange 验证改密后重新登录即解除限制。
 func TestMustChangePasswordClearedAfterChange(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	created, err := au.CreateUser(t.Context(), "alice", "secret123", auth.RoleUser)
@@ -107,7 +107,7 @@ func TestMustChangePasswordClearedAfterChange(t *testing.T) {
 	}
 }
 
-// TestLoginResponseCarriesMustChange 验证登录响应带标记，供前端引导改密（决策 24）。
+// TestLoginResponseCarriesMustChange 验证登录响应带标记，供前端引导改密。
 func TestLoginResponseCarriesMustChange(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	if _, err := au.CreateUser(t.Context(), "alice", "secret123", auth.RoleUser); err != nil {
@@ -128,7 +128,7 @@ func TestLoginResponseCarriesMustChange(t *testing.T) {
 	}
 }
 
-// TestAdminResetPasswordRequiresChange 验证管理员重置他人密码后该用户须改密（决策 24）。
+// TestAdminResetPasswordRequiresChange 验证管理员重置他人密码后该用户须改密。
 func TestAdminResetPasswordRequiresChange(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	adminToken, _ := loginAs(t, srv, au, "root", "adminpass", auth.RoleAdmin)

@@ -13,7 +13,7 @@ import '../../services/playback_service.dart';
 import '../../services/preview_source.dart';
 import '../glass_surface.dart';
 
-/// 音频预览：复用 `video_player` / `PlaybackPlatform` 播放常见音频容器（PLAN.md 决策 23）。
+/// 音频预览：复用 `video_player` / `PlaybackPlatform` 播放常见音频容器。
 ///
 /// 进入后不自动播放，由用户选择「直接播放」（流式）或「下载后播放」（先取到本地再播）。
 class AudioPreview extends ConsumerStatefulWidget {

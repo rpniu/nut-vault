@@ -8,7 +8,7 @@ import (
 	"nutvault/internal/store"
 )
 
-// audit 记录一条操作日志（决策 37）。
+// audit 记录一条操作日志。
 //
 // 只记录写操作与校准动作；写入失败仅记录运行日志，不阻断主操作。
 func (s *Server) audit(ctx context.Context, id identity, action, target, result, detail string) {

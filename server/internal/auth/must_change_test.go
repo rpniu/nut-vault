@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// mustChangeOf 读取用户当前的待改密标记，用于断言决策 24 的标记流转。
+// mustChangeOf 读取用户当前的待改密标记，用于断言待改密标记的流转。
 func mustChangeOf(t *testing.T, svc *Service, userID int64) bool {
 	t.Helper()
 	u, err := svc.GetUser(context.Background(), userID)
@@ -20,7 +20,7 @@ func mustChangeOf(t *testing.T, svc *Service, userID int64) bool {
 	return u.MustChangePassword
 }
 
-// TestEnsureAdminMustChangePassword 验证自动创建的管理员带待改密标记（决策 24）。
+// TestEnsureAdminMustChangePassword 验证自动创建的管理员带待改密标记。
 func TestEnsureAdminMustChangePassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
@@ -47,7 +47,7 @@ func TestEnsureAdminMustChangePassword(t *testing.T) {
 	}
 }
 
-// TestCreateUserMustChangePassword 验证管理员创建的用户带待改密标记（决策 24）。
+// TestCreateUserMustChangePassword 验证管理员创建的用户带待改密标记。
 func TestCreateUserMustChangePassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
@@ -69,7 +69,7 @@ func TestCreateUserMustChangePassword(t *testing.T) {
 	}
 }
 
-// TestChangePasswordClearsMustChange 验证改密成功即清除标记（决策 24）。
+// TestChangePasswordClearsMustChange 验证改密成功即清除标记。
 func TestChangePasswordClearsMustChange(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
@@ -125,7 +125,7 @@ func TestChangePasswordKeepsMustChangeOnFailure(t *testing.T) {
 	}
 }
 
-// TestUpdateUserPasswordSetsMustChange 验证管理员重置他人密码后重新标记（决策 24）。
+// TestUpdateUserPasswordSetsMustChange 验证管理员重置他人密码后重新标记。
 func TestUpdateUserPasswordSetsMustChange(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
@@ -214,7 +214,7 @@ func TestRefreshCarriesMustChange(t *testing.T) {
 
 // TestMigrateAddsColumn 验证迁移为旧库补列且重复执行不报错。
 func TestMigrateAddsColumn(t *testing.T) {
-	// 用裸连接建出决策 24 之前的 users 表（无 must_change_password 列），
+	// 用裸连接建出缺少 must_change_password 列的旧 users 表，
 	// store.OpenMemory 会先建新表，无法模拟旧库。
 	db, err := sql.Open("sqlite", fmt.Sprintf("file:legacy-%s?mode=memory&cache=shared", t.Name()))
 	if err != nil {

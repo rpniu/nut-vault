@@ -1,4 +1,4 @@
-// Package thumb 按需生成缩略图并缓存到磁盘（决策 28）。
+// Package thumb 按需生成缩略图并缓存到磁盘。
 //
 // 图片在进程内解码，视频通过 FFmpeg 抽取首帧，输出统一为 JPEG。
 // PDF 与生成失败的媒体回退为类型图标。
@@ -288,7 +288,7 @@ func (g *Generator) generateVideo(ctx context.Context, id, srcPath string, width
 	return nil
 }
 
-// Remove 删除该资源的全部缓存缩略图，随资源生命周期同步清理（决策 50）。
+// Remove 删除该资源的全部缓存缩略图，随资源生命周期同步清理。
 func (g *Generator) Remove(id string) error {
 	entries, err := os.ReadDir(g.dir)
 	if err != nil {

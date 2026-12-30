@@ -5,7 +5,7 @@ import '../format/display.dart';
 import '../models/resource.dart';
 import 'glass_surface.dart';
 
-/// 列表视图（决策 54）。
+/// 列表视图。
 ///
 /// 采用 Apple Inset Grouped 卡片列表：统一圆角图标底托、等宽数字对齐元数据与内缩分割线。
 class ResourceListView extends StatelessWidget {
@@ -314,7 +314,7 @@ class ResourceListView extends StatelessWidget {
   }
 }
 
-/// 网格视图，图片与视频显示服务端缩略图（决策 28、54）。
+/// 网格视图，图片与视频显示服务端缩略图。
 ///
 /// 画廊级卡片：同心圆角、微弱阴影、媒体优先占幅，视频角标采用轻盈的毛玻璃播放胶囊。
 class ResourceGridView extends StatelessWidget {

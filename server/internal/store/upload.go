@@ -10,7 +10,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// UploadSession 是一次分片上传的会话元数据（决策 44、73）。
+// UploadSession 是一次分片上传的会话元数据。
 //
 // 分片文件由接口层存放在运行时目录的 .uploads/<UploadID>/ 下，本结构只记录
 // 会话参数与有效期。
@@ -20,7 +20,7 @@ type UploadSession struct {
 	TargetPath  string
 	Size        int64
 	TotalChunks int
-	// OnConflict 取 reject 或 rename（决策 11）。
+	// OnConflict 取 reject 或 rename。
 	OnConflict string
 	// Hash 是客户端预先计算的完整文件哈希，可为空。
 	Hash     string

@@ -10,7 +10,7 @@ import '../../services/secret_service.dart';
 import '../glass_surface.dart';
 import '../tip_popup.dart';
 
-/// 压缩包预览：左侧目录树、右侧就地预览，加密包先输密码（决策 19、22、66、67）。
+/// 压缩包预览：左侧目录树、右侧就地预览，加密包先输密码。
 class ArchivePreview extends ConsumerStatefulWidget {
   const ArchivePreview({super.key, required this.resource});
 
@@ -30,7 +30,7 @@ class _ArchivePreviewState extends ConsumerState<ArchivePreview> {
   bool _needPassword = false;
   bool _loading = true;
 
-  /// 是否把密码加密后托管到服务端（决策 67）。
+  /// 是否把密码加密后托管到服务端。
   bool _remember = true;
 
   /// 密码已托管，用于在信息栏标注。

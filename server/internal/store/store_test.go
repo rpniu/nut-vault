@@ -120,7 +120,7 @@ func TestCreateConflict(t *testing.T) {
 		t.Errorf("同路径创建错误 = %v, 期望 ErrConflict", err)
 	}
 
-	// 软删除后原路径释放，可重新创建（还原时才可能出现占用冲突，决策 35）。
+	// 软删除后原路径释放，可重新创建（还原时才可能出现占用冲突）。
 	if _, err := s.SoftDeleteTree(ctx, "id1", "admin", "id1", model.Now()); err != nil {
 		t.Fatalf("软删除失败: %v", err)
 	}

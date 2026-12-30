@@ -8,7 +8,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// replaceTags 整体替换资源的标签集合，标签在写入前统一规范化（决策 42）。
+// replaceTags 整体替换资源的标签集合，标签在写入前统一规范化。
 func replaceTags(ctx context.Context, tx execer, resourceID string, tags []string) error {
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM resource_tags WHERE resource_id = ?`, resourceID); err != nil {
@@ -64,7 +64,7 @@ func (s *Store) loadTags(ctx context.Context, list []*model.Resource) error {
 }
 
 // ListTags 返回库中已有标签，按使用次数降序、名称升序，
-// 供输入时的自动补全使用（决策 42）。
+// 供输入时的自动补全使用。
 func (s *Store) ListTags(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.tag, COUNT(*) AS uses

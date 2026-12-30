@@ -7,8 +7,7 @@ import 'upload_source_io.dart' as platform;
 
 /// 上传数据源。
 ///
-/// 桌面与移动端按路径分片读取，Web 端使用内存中的字节，避免把整个文件
-/// 读入内存（决策 73 的 5 MB 分片）。
+/// 桌面与移动端按路径分片读取；没有本地路径的来源使用内存中的字节。
 abstract class UploadSource {
   /// 供实现类调用的生成式构造函数。
   const UploadSource();
@@ -21,7 +20,7 @@ abstract class UploadSource {
 
   /// 内容 SHA-256，格式为 `sha256:<64 位十六进制>`。
   ///
-  /// 服务端用它在创建会话时判重（决策 9）。读取失败时由调用方降级为不传哈希。
+  /// 服务端用它在创建会话时判重。读取失败时由调用方降级为不传哈希。
   Future<String> hash() async {
     final _DigestSink sink = _DigestSink();
     final ByteConversionSink input = sha256.startChunkedConversion(sink);
@@ -45,7 +44,7 @@ abstract class UploadSource {
   }
 }
 
-/// 内存中的数据源，用于 Web 端。
+/// 内存中的数据源，用于没有本地路径的上传来源。
 class BytesUploadSource extends UploadSource {
   const BytesUploadSource(this.bytes);
 

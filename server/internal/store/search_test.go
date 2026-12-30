@@ -367,7 +367,7 @@ func TestSearchCombinedConditions(t *testing.T) {
 	}
 }
 
-// TestSearchIncludesDirs 覆盖目录参与文件名与标签搜索（决策 41）。
+// TestSearchIncludesDirs 覆盖目录参与文件名与标签搜索。
 func TestSearchIncludesDirs(t *testing.T) {
 	s := openTestStore(t)
 

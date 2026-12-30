@@ -67,7 +67,7 @@ IconData iconForKind(String? kind, {bool isDir = false}) {
   }
 }
 
-/// 把路径拆成面包屑，首项始终是根目录（决策 52）。
+/// 把路径拆成面包屑，首项始终是根目录。
 List<({String label, String path})> breadcrumbsOf(String path) {
   if (path.isEmpty || path == '/') {
     return <({String label, String path})>[(label: '根目录', path: '/')];

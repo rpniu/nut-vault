@@ -102,7 +102,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 
 // handleUpdateUser 局部更新用户：角色、禁用状态与密码。管理员专用。
 //
-// 禁用用户时同步删除其全部 refresh token（决策 15）。
+// 禁用用户时同步删除其全部 refresh token。
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	id, ok := identityFrom(r.Context())
 	if !ok {

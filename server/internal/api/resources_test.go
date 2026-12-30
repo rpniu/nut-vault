@@ -597,7 +597,7 @@ func TestDeleteDirectoryTree(t *testing.T) {
 		t.Fatalf("状态码 = %d, 期望 204", rec.Code)
 	}
 
-	// 整树平移（决策 8）。
+	// 整树平移。
 	mustExist(t, filepath.Join(srv.cfg.DataDir, config.TrashDirName, dir.ID, "活动", "海报.png"))
 	mustNotExist(t, srv.absPath("/素材"))
 

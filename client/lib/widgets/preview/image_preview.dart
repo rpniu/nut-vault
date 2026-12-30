@@ -3,7 +3,7 @@ import 'package:photo_view/photo_view.dart';
 
 import '../../services/preview_source.dart';
 
-/// 图片预览：双指或滚轮缩放、拖动平移、单击切换工具栏（决策 62）。
+/// 图片预览：双指或滚轮缩放、拖动平移、单击切换工具栏。
 ///
 /// 未放大时不接管平移手势，让外层 PageView 能左右切换；放大后才启用拖动。
 /// 图片源统一来自 [PreviewSource]：云端为带鉴权头的网络图，本地为本地文件图。

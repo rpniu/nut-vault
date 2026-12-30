@@ -93,7 +93,7 @@ func loginAttemptKey(username string, r *http.Request) string {
 }
 
 // waitDuration 返回指定 key 在本次登录校验前需要等待的时长；上限为 loginMaxDelay。
-// 即便数据库中残留旧版 15 分钟硬锁定记录，也不会将用户长时间拒之门外。
+// 若数据库中残留超过 loginMaxDelay 的 locked_until 记录，也会被封顶避免长时间拒之门外。
 func (l *loginLimiter) waitDuration(key string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()

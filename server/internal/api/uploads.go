@@ -29,7 +29,7 @@ import (
 const (
 	// uploadIDPrefix 是上传会话 ID 的前缀。
 	uploadIDPrefix = "u-"
-	// uploadTTL 是会话有效期，超时后由清理任务回收（决策 73）。
+	// uploadTTL 是会话有效期，超时后由清理任务回收。
 	uploadTTL = 24 * time.Hour
 	// maxIndexedContentBytes 是写入内容索引的文本上限，避免大文件撑爆索引。
 	maxIndexedContentBytes = 1 << 20
@@ -39,7 +39,7 @@ const (
 	maxReserveAttempts = 3
 )
 
-// 同名冲突处理方式（决策 11）。
+// 同名冲突处理方式。
 const (
 	conflictReject = "reject"
 	conflictRename = "rename"
@@ -127,7 +127,7 @@ type completeUploadResponse struct {
 	Status   string      `json:"status"`
 }
 
-// duplicateResponse 是内容重复时的响应体（决策 9）。
+// duplicateResponse 是内容重复时的响应体。
 type duplicateResponse struct {
 	Error    string      `json:"error"`
 	Existing resourceRef `json:"existing"`
@@ -446,7 +446,7 @@ func (s *Server) completeAsActive(w http.ResponseWriter, ctx context.Context, se
 	})
 }
 
-// completeAsPending 普通用户上传：落盘到暂存区等待审核（决策 56、74）。
+// completeAsPending 普通用户上传：落盘到暂存区等待审核。
 func (s *Server) completeAsPending(w http.ResponseWriter, ctx context.Context, sess *store.UploadSession, mergedPath, hash string, id identity) {
 	pendingID, err := model.NewID()
 	if err != nil {
@@ -855,7 +855,7 @@ func (s *Server) requireDirectory(ctx context.Context, relPath string) error {
 	return nil
 }
 
-// checkDiskSpace 预检剩余空间是否足够，不足时返回 507（决策 46）。
+// checkDiskSpace 预检剩余空间是否足够，不足时返回 507。
 func (s *Server) checkDiskSpace(relPath string, need int64) error {
 	free, err := s.freeSpace(s.absPath(relPath))
 	if err != nil {

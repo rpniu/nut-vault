@@ -292,7 +292,7 @@ func TestListItemCount(t *testing.T) {
 	}
 }
 
-// TestListOnlyDirectChildren 覆盖只列当前层直接子项（决策 38）。
+// TestListOnlyDirectChildren 覆盖只列当前层直接子项。
 func TestListOnlyDirectChildren(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

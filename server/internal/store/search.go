@@ -11,7 +11,7 @@ import (
 
 // SearchQuery 是解析后的搜索条件。
 //
-// 各组内部与组之间均为 AND 关系（决策 30）。搜索在全库范围内进行，
+// 各组内部与组之间均为 AND 关系。搜索在全库范围内进行，
 // 调用方应忽略目录路径条件。
 type SearchQuery struct {
 	// Names 要求文件名同时包含这些词。
@@ -29,7 +29,7 @@ func (q *SearchQuery) IsEmpty() bool {
 	return q == nil || (len(q.Names) == 0 && len(q.Tags) == 0 && len(q.Kinds) == 0 && len(q.Contents) == 0)
 }
 
-// ParseQuery 解析搜索词（决策 30）：
+// ParseQuery 解析搜索词：
 //
 //	logo            文件名含 logo
 //	#素材           标签为素材

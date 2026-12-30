@@ -14,7 +14,7 @@ import (
 // immutableCache 是文件内容与缩略图的缓存策略（契约「文件内容」一节）。
 const immutableCache = "private, max-age=604800, immutable"
 
-// handleResourceFile 输出资源文件内容，预览与下载共用（决策 26、27）。
+// handleResourceFile 输出资源文件内容，预览与下载共用。
 //
 // Range、ETag 条件请求与 416 由 http.ServeContent 处理，响应头在此提前设置。
 func (s *Server) handleResourceFile(w http.ResponseWriter, r *http.Request) {

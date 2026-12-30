@@ -16,7 +16,7 @@ import (
 	"nutvault/internal/store"
 )
 
-// 差异类型与可选处理方式（契约「一致性」一节、决策 36）。
+// 差异类型与可选处理方式（契约「一致性」一节）。
 const (
 	diffDiskOnly     = "disk_only"
 	diffDBOnly       = "db_only"
@@ -64,7 +64,7 @@ type diskEntry struct {
 	isDir bool
 }
 
-// handleConsistencyDiff 触发扫描并返回差异清单。管理员专用（决策 5、6）。
+// handleConsistencyDiff 触发扫描并返回差异清单。管理员专用。
 //
 // 扫描只列出差异，不改动任何东西；处理方式由管理员逐条选择。
 func (s *Server) handleConsistencyDiff(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +82,7 @@ func (s *Server) handleConsistencyDiff(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleConsistencyResolve 逐条处理差异。管理员专用（决策 6、36）。
+// handleConsistencyResolve 逐条处理差异。管理员专用。
 func (s *Server) handleConsistencyResolve(w http.ResponseWriter, r *http.Request) {
 	id, ok := identityFrom(r.Context())
 	if !ok {
@@ -155,7 +155,7 @@ func (s *Server) handleConsistencyResolve(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// ScanConsistency 执行一次扫描并缓存结果，返回差异数量。入口在启动时调用（决策 5）。
+// ScanConsistency 执行一次扫描并缓存结果，返回差异数量。入口在启动时调用。
 func (s *Server) ScanConsistency(ctx context.Context) (int, error) {
 	diffs, err := s.scanConsistency(ctx)
 	if err != nil {

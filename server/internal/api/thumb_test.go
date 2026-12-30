@@ -232,7 +232,7 @@ func TestResourceThumbUnsupported(t *testing.T) {
 	}
 }
 
-// TestThumbRemovedOnDelete 覆盖软删除时清理缩略图缓存（决策 50）。
+// TestThumbRemovedOnDelete 覆盖软删除时清理缩略图缓存。
 func TestThumbRemovedOnDelete(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	admin, _ := loginAs(t, srv, au, "root", "adminpass", "admin")

@@ -8,7 +8,9 @@ import '../services/local_saved_service.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/tip_popup.dart';
 
-/// 本地已保存资源管理页：展示应用私有目录中的文件，支持多选、批量另存为/导出与删除。
+/// 本地已保存资源管理页（兼容路由）：展示应用私有目录中的文件，支持多选、批量另存为/导出与删除。
+///
+/// 主入口已并入浏览页「本地」视图，此页面仅保留供 `/local-saved` 路由兼容。
 class LocalSavedPage extends ConsumerStatefulWidget {
   const LocalSavedPage({super.key});
 

@@ -46,7 +46,7 @@ const (
 	ResultError = "error"
 )
 
-// AuditEntry 是一条操作日志（决策 37）。
+// AuditEntry 是一条操作日志。
 //
 // 只记录写操作与校准动作，读操作不记录，避免日志膨胀。
 type AuditEntry struct {

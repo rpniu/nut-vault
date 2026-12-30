@@ -20,7 +20,7 @@ func formatInt(n int64) string {
 
 // loginViaHTTP 创建用户并通过登录接口获取 access token，登录动作因此留痕。
 //
-// 新建账号默认待改密（决策 24），这里先改一次密码模拟用户完成首次改密，
+// 新建账号默认待改密，这里先改一次密码模拟用户完成首次改密，
 // 否则拿到的 token 会被中间件拦截，访问业务接口一律 403。
 func loginViaHTTP(t *testing.T, srv *Server, au *auth.Service, username, password, role string) string {
 	t.Helper()
@@ -220,7 +220,7 @@ func uploadPending(t *testing.T, srv *Server, token, filename string, content []
 	return decodeBody(t, done)["resource"].(map[string]any)["id"].(string)
 }
 
-// TestAuditSkipsReadOperations 覆盖读操作不留痕（决策 37）。
+// TestAuditSkipsReadOperations 覆盖读操作不留痕。
 func TestAuditSkipsReadOperations(t *testing.T) {
 	srv, au, _ := newTestServer(t)
 	admin, _ := adminAndUser(t, srv, au)

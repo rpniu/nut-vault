@@ -70,7 +70,7 @@ func (s *Store) UpsertLoginAttempt(ctx context.Context, key string, attempt Logi
 	return nil
 }
 
-// DeleteLoginAttempt 清除指定 key 的失败计数（登录成功或管理员解锁时调用）。
+// DeleteLoginAttempt 清除指定 key 的失败计数（登录成功或重置密码时调用）。
 func (s *Store) DeleteLoginAttempt(ctx context.Context, key string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM login_attempts WHERE attempt_key = ?`, key)
 	if err != nil {
@@ -79,7 +79,7 @@ func (s *Store) DeleteLoginAttempt(ctx context.Context, key string) error {
 	return nil
 }
 
-// PruneLoginAttempts 清理已过期且未处于锁定状态的记录，避免表无限增长。
+// PruneLoginAttempts 清理已过期且未处于等待期的记录，避免表无限增长。
 func (s *Store) PruneLoginAttempts(ctx context.Context, expireBefore, now time.Time) error {
 	_, err := s.db.ExecContext(
 		ctx,

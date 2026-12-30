@@ -294,7 +294,7 @@ func TestRefreshExpired(t *testing.T) {
 	}
 }
 
-// TestRefreshAfterDisable 覆盖禁用用户后 refresh token 立即失效（决策 15）。
+// TestRefreshAfterDisable 覆盖禁用用户后 refresh token 立即失效。
 func TestRefreshAfterDisable(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()

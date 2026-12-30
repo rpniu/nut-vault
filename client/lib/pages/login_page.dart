@@ -12,7 +12,7 @@ import '../services/auth_providers.dart';
 import '../services/providers.dart';
 import '../widgets/center_tip.dart';
 
-/// 登录页：服务端地址、用户名与密码（决策 61）。
+/// 登录页：服务端地址、用户名与密码。
 ///
 /// 首次使用时地址必填，默认值来自 [kDefaultServerUrl]；地址会在登录前写入本地，
 /// 接口客户端随即切换 base URL。

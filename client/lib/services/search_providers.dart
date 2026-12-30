@@ -26,7 +26,7 @@ final NotifierProvider<SearchQueryNotifier, String> searchQueryProvider =
 /// 搜索结果，搜索词变化时重建。
 ///
 /// 服务端已按 `#标签`、`:类型`、`"内容"` 语法解析，多个条件之间是 AND 关系，
-/// 客户端只负责把输入原样传过去并分组展示（决策 29、30、41、68）。
+/// 客户端只负责把输入原样传过去并分组展示。
 class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
   static const int _pageSize = 100;
 
@@ -92,7 +92,7 @@ class SearchResultsNotifier extends AsyncNotifier<ResourceListState> {
 final AsyncNotifierProvider<SearchResultsNotifier, ResourceListState> searchResultsProvider =
     AsyncNotifierProvider<SearchResultsNotifier, ResourceListState>(SearchResultsNotifier.new);
 
-/// 结果分组的展示顺序（决策 41）。
+/// 结果分组的展示顺序。
 const List<String> searchGroupOrder = <String>['dir', 'image', 'video', 'text', 'pdf', 'archive', 'other'];
 
 /// 把结果按目录与文件类别分组。

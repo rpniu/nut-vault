@@ -6,7 +6,7 @@ import 'package:cryptography/cryptography.dart';
 
 import 'api_service.dart';
 
-/// 托管密码的算法参数，与服务端契约一致（决策 21、67）。
+/// 托管密码的算法参数，与服务端契约一致。
 class SecretParams {
   /// 对称加密算法标识。
   static const String cipher = 'aes-256-gcm';

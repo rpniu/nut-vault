@@ -16,7 +16,7 @@ import '../services/update_service.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/preview/markdown_view.dart';
 
-/// 设置页：Apple Inset Grouped 风格，包含服务端地址展示与测试、外观主题、本地已保存、版本更新与退出登录（决策 58、61）。
+/// 设置页：Apple Inset Grouped 风格，包含服务端地址展示与测试、外观主题、本地已保存、版本更新与退出登录。
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 

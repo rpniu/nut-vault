@@ -135,7 +135,7 @@ class UploadTask {
     return (uploadedBytes / size).clamp(0.0, 1.0);
   }
 
-  /// 完成提示：入库还是等待审核，由上传者的角色决定（决策 56）。
+  /// 完成提示：入库还是等待审核，由上传者的角色决定。
   String get doneHint {
     if (duplicate) return '内容已存在，未重复上传';
     if (resultStatus == UploadResultStatus.pending) return '已提交，等待管理员审核';

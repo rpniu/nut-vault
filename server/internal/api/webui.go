@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-// webuiFS 是管理页的构建产物，由 `npm run build` 生成（决策 71）。
+// webuiFS 是管理页的构建产物，由 `npm run build` 生成。
 //
 // 产物随 go build 一起打进二进制，部署时只有一个可执行文件。
 //
 //go:embed all:webui
 var webuiFS embed.FS
 
-// adminHandler 服务内嵌的管理页（决策 71、72）。
+// adminHandler 服务内嵌的管理页。
 //
 // 命中静态文件时直接返回，未命中的路径回退到 index.html，交给前端路由处理。
 func (s *Server) adminHandler() http.Handler {

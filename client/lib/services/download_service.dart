@@ -14,9 +14,9 @@ class DownloadCanceledException implements Exception {
   String toString() => '已取消下载';
 }
 
-/// 下载落位方式（决策 59）。
+/// 下载落位方式。
 enum DownloadTarget {
-  /// 默认位置：应用私有目录（不公开），可在首页与设置「本地已保存」中管理与导出。
+  /// 默认位置：应用私有目录（不公开），可在主界面「本地」视图（或侧边栏「云端 / 本地」切换）中管理与导出。
   defaultLocation,
 
   /// 由用户指定位置（系统文件选择器 / 另存为）。

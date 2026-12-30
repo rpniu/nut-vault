@@ -23,8 +23,8 @@ const (
 	DefaultPort        = "8080"
 	DefaultDataDir     = "data"
 	DefaultDBName      = "nutvault.db"
-	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB（决策 43）
-	// DefaultTrashWarnMB 是回收站占用告警阈值（决策 45），默认 5 GB。
+	DefaultMaxUploadMB = 2048 // 单文件上限 2 GB
+	// DefaultTrashWarnMB 是回收站占用告警阈值，默认 5 GB。
 	DefaultTrashWarnMB = 5120
 	// DefaultTrashAutoPurgeDays 是回收站自动清理保留天数，默认 0 表示关闭自动清理。
 	DefaultTrashAutoPurgeDays = 0
@@ -48,7 +48,7 @@ const DefaultEnvFile = ".env"
 // EnvFileEnv 是指定配置文件路径的环境变量名，只能取自进程环境变量。
 const EnvFileEnv = "NUTVAULT_ENV_FILE"
 
-// ChunkSize 是分片上传的分片大小，固定 5 MB（决策 73）。
+// ChunkSize 是分片上传的分片大小，固定 5 MB。
 const ChunkSize int64 = 5 << 20
 
 // 数据目录内的固定子目录名。

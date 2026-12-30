@@ -10,7 +10,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// PendingItem 是一条待审核记录（决策 56、74）。
+// PendingItem 是一条待审核记录。
 //
 // 物理文件完整落盘在数据目录的 .pending/<StorageName>，审核通过后移入正式目录
 // 并入库，驳回则删除文件与本记录。

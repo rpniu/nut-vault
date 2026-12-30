@@ -6,7 +6,7 @@ import '../services/api_service.dart';
 import '../services/auth_providers.dart';
 import '../services/providers.dart';
 
-/// 强制改密页（决策 24）。
+/// 强制改密页。
 ///
 /// 待改密账号只能停留在这一页：服务端对业务接口一律返回 403。改密成功后
 /// 服务端清除标记，但已签发的 access token 仍带标记，故退出登录重新进入。

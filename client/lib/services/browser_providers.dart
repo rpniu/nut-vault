@@ -5,7 +5,7 @@ import 'api_service.dart';
 import 'auth_providers.dart';
 import 'providers.dart';
 
-/// 浏览视图：列表或网格（决策 54）。
+/// 浏览视图：列表或网格。
 enum BrowserViewMode { list, grid }
 
 /// 浏览数据源：云端服务端或本地已保存。
@@ -49,7 +49,7 @@ class LocalCurrentPathNotifier extends Notifier<String> {
 final NotifierProvider<LocalCurrentPathNotifier, String> localCurrentPathProvider =
     NotifierProvider<LocalCurrentPathNotifier, String>(LocalCurrentPathNotifier.new);
 
-/// 排序方式：字段与升降序（决策 40）。
+/// 排序方式：字段与升降序。
 class SortOption {
   const SortOption(this.field, this.order);
 
@@ -222,7 +222,7 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
     );
   }
 
-  /// 上拉加载下一页并追加到列表（决策 40）。
+  /// 上拉加载下一页并追加到列表。
   Future<void> loadMore() async {
     final ResourceListState? current = state.value;
     if (current == null || !current.hasMore || current.nextCursor == null || current.loadingMore) {
@@ -270,7 +270,7 @@ class ResourceListNotifier extends AsyncNotifier<ResourceListState> {
 final AsyncNotifierProvider<ResourceListNotifier, ResourceListState> resourceListProvider =
     AsyncNotifierProvider<ResourceListNotifier, ResourceListState>(ResourceListNotifier.new);
 
-/// 指定目录下的子目录，供目录树懒加载（决策 51、53）。
+/// 指定目录下的子目录，供目录树懒加载。
 ///
 /// 当主列表已因网络断联/超时失败时，直接同步返回同一错误，避免侧栏再次长时间转圈等待。
 final directoryChildrenProvider = FutureProvider.family<List<Resource>, String>((Ref ref, String path) async {

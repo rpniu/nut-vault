@@ -69,7 +69,7 @@ class BatchExportResult {
 
 /// 本地私有目录存储服务：
 /// 保存与下载的资源默认落入应用私有目录（不暴露在公共下载/相册/文件 App），
-/// 在设置页与首页「本地已保存」中可查看、删除、单个另存为或批量导出。
+/// 在主界面「本地」视图（或侧边栏「云端 / 本地」切换）中可查看、删除、单个另存为或批量导出。
 class LocalSavedService {
   const LocalSavedService({this.baseDirOverride});
 

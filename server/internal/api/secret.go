@@ -21,7 +21,7 @@ type secretDTO struct {
 	Ciphertext string `json:"ciphertext"`
 }
 
-// handleGetSecret 取出资源托管的密码密文（决策 21、67）。
+// handleGetSecret 取出资源托管的密码密文。
 func (s *Server) handleGetSecret(w http.ResponseWriter, r *http.Request) {
 	res, err := s.store.GetByID(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {

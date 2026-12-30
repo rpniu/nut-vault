@@ -5,7 +5,7 @@ import '../../services/preview_source.dart';
 import '../glass_surface.dart';
 import 'preview_states.dart';
 
-/// PDF 预览：应用内渲染、双指缩放与底部悬浮毛玻璃页码胶囊（决策 65）。
+/// PDF 预览：应用内渲染、双指缩放与底部悬浮毛玻璃页码胶囊。
 ///
 /// 文档统一由 [PreviewSource.openPdf] 打开：云端取字节流，本地直接读本地文件。
 class PdfPreview extends StatefulWidget {

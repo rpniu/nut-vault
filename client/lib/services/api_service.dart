@@ -112,7 +112,7 @@ class ApiService {
   String fileUrl(String id) => '$baseUrl/api/resources/$id/file';
 
   /// 申请短时效签名播放 URL（docs/API.md「POST /api/resources/{id}/file-ticket」）。
-  /// 供 Web 端 `<video>` / `<audio>` 在无法携带 Bearer 头时流式分段播放。
+  /// 供无法携带 Authorization 头的播放器进行流式分段播放。
   Future<String> fileTicketUrl(String id) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>('/api/resources/$id/file-ticket');
@@ -124,7 +124,7 @@ class ApiService {
     }
   }
 
-  /// 列表查询（决策 39、40、51）。
+  /// 列表查询。
   ///
   /// 传入 [query] 时按搜索处理，服务端会忽略 [path]；否则按目录浏览。
   Future<ResourcePage> listResources({
@@ -160,7 +160,7 @@ class ApiService {
     }
   }
 
-  /// 读取文件字节，支持 Range（决策 19、27）。
+  /// 读取文件字节，支持 Range。
   Future<Uint8List> fetchBytes(String id, {int? start, int? end}) async {
     try {
       final Response<List<int>> response = await _dio.get<List<int>>(
@@ -180,7 +180,7 @@ class ApiService {
     }
   }
 
-  /// 读取纯文本内容，默认取前 2 MB（决策 65）。
+  /// 读取纯文本内容，默认取前 2 MB。
   Future<String> fetchText(String id, {int maxBytes = 2 * 1024 * 1024}) async {
     final Uint8List bytes = await fetchBytes(id, start: 0, end: maxBytes - 1);
     return utf8.decode(bytes, allowMalformed: true);
@@ -194,7 +194,7 @@ class ApiService {
     return <String, String>{'X-Archive-Password': password};
   }
 
-  /// 列出压缩包目录树；加密包未给密码时服务端返回 400「需要密码」（决策 19、22）。
+  /// 列出压缩包目录树；加密包未给密码时服务端返回 400「需要密码」。
   Future<ArchiveInfo> listArchive(String id, {String? password}) async {
     final dynamic data = await get(
       '/api/resources/$id/archive',
@@ -253,7 +253,7 @@ class ApiService {
 
   // ---------------------------------------------------------------- 密码托管
 
-  /// 取出托管的密码密文；未托管时返回 null（决策 21、67）。
+  /// 取出托管的密码密文；未托管时返回 null。
   Future<Map<String, dynamic>?> getSecret(String resourceId) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>('/api/resources/$resourceId/secret');
@@ -342,7 +342,7 @@ class ApiService {
     }
   }
 
-  /// 退出登录：撤销服务端令牌并清空本地登录态。
+  /// 退出登录：撤销当前 refresh token 并清空本地登录态（不递增 token_version）。
   Future<void> logout() async {
     final String? refreshToken = _prefs.refreshToken;
     try {

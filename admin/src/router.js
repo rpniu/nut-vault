@@ -1,8 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { loadTokens, mustChangePassword } from './api'
 
-// 管理页挂在 /admin/ 下（决策 72），与接口同源。
-// 七个功能区（决策 70）挂在统一布局下，各自对应一个管理员职责。
+// 管理页挂在 /admin/ 下，与接口同源。
+// 七个功能区挂在统一布局下，各自对应一个管理员职责。
 const sections = [
   { path: 'dashboard', name: 'dashboard', title: '统计概览', subtitle: '资源库、待审核、回收站、磁盘与用户的整体情况', view: 'Dashboard' },
   { path: 'resources', name: 'resources', title: '资源管理', subtitle: '浏览、搜索、预览、下载与资源维护', view: 'Resources' },
@@ -21,7 +21,7 @@ const routes = [
     meta: { public: true },
   },
   {
-    // 待改密账号只能停留在这一页（决策 24）；服务端同样拦截其余接口。
+    // 待改密账号只能停留在这一页；服务端同样拦截其余接口。
     path: '/change-password',
     name: 'changePassword',
     component: () => import('./views/ChangePassword.vue'),
@@ -49,7 +49,7 @@ const router = createRouter({
 })
 
 // 未登录一律回到登录页，登录后跳回原目标。
-// 待改密账号一律送到改密页（决策 24），服务端对业务接口同样返回 403。
+// 待改密账号一律送到改密页，服务端对业务接口同样返回 403。
 router.beforeEach((to) => {
   const tokens = loadTokens()
   const isPublic = to.matched.some((record) => record.meta.public)

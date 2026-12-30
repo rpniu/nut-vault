@@ -12,7 +12,7 @@ const error = ref('')
 const submitting = ref(false)
 
 // 改密成功后服务端清除待改密标记，但已签发的 access token 仍带标记，
-// 必须重新登录换取不受限的 token（决策 24）。
+// 必须重新登录换取不受限的 token。
 async function submit() {
   error.value = ''
   if (!oldPassword.value || !newPassword.value) {

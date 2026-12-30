@@ -262,7 +262,7 @@ func (s *Server) handleDeleteResource(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
-// handleBatchResources 批量操作，逐项独立处理，失败项不影响其他项（决策 34）。
+// handleBatchResources 批量操作，逐项独立处理，失败项不影响其他项。
 func (s *Server) handleBatchResources(w http.ResponseWriter, r *http.Request) {
 	id, ok := identityFrom(r.Context())
 	if !ok {
@@ -375,7 +375,7 @@ func (s *Server) loadResource(ctx context.Context, id string) (*model.Resource, 
 
 // updateResource 应用局部更新：必要时物理移动文件并同步记录。
 //
-// 物理文件是唯一真相（决策 1），因此先移动文件再改记录；记录更新失败时把文件
+// 物理文件是唯一真相，因此先移动文件再改记录；记录更新失败时把文件
 // 移回原位，尽量不留下一致性差异。
 func (s *Server) updateResource(ctx context.Context, cur *model.Resource, req updateResourceRequest) (*model.Resource, error) {
 	now := model.Now()
@@ -425,7 +425,7 @@ func (s *Server) updateResource(ctx context.Context, cur *model.Resource, req up
 
 	// 父记录与子树路径必须在同一事务内改写：分开提交时若子树改写失败，父记录指向
 	// 新路径而子孙仍指向旧路径，物理目录又已移走，整树成为 db_only 差异。任一失败
-	// 在此回滚记录，并把物理文件移回原位，保持「记录失败则把文件移回」（决策 1、5）。
+	// 在此回滚记录，并把物理文件移回原位，保持「记录失败则把文件移回」。
 	if _, err := s.store.MoveTree(ctx, cur, oldPath, now); err != nil {
 		log.Printf("更新移动记录失败: %v", err)
 		s.rollbackMove(oldPath, newPath)
@@ -483,7 +483,7 @@ func (s *Server) relocate(ctx context.Context, cur *model.Resource, newPath stri
 	return nil
 }
 
-// trashResource 把资源整树移入回收站并标记删除（决策 7、8）。
+// trashResource 把资源整树移入回收站并标记删除。
 func (s *Server) trashResource(ctx context.Context, cur *model.Resource, username string) error {
 	if cur.Path == model.RootPath {
 		return badRequest("不能删除根目录")
@@ -517,7 +517,7 @@ func (s *Server) trashResource(ctx context.Context, cur *model.Resource, usernam
 		return mapStoreError(err)
 	}
 
-	// 缩略图随资源生命周期同步清理（决策 50），还原后按需重新生成。
+	// 缩略图随资源生命周期同步清理，还原后按需重新生成。
 	s.removeThumbs(append([]*model.Resource{cur}, descendants...)...)
 	return nil
 }

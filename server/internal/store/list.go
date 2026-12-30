@@ -20,7 +20,7 @@ const (
 	OrderDesc = "desc"
 )
 
-// 分页条数约束（决策 39）。
+// 分页条数约束。
 const (
 	DefaultLimit = 50
 	MaxLimit     = 200
@@ -52,10 +52,10 @@ type ListResult struct {
 	Total int
 }
 
-// rankExpr 让目录恒排在文件之前（决策 40）。
+// rankExpr 让目录恒排在文件之前。
 const rankExpr = `(CASE WHEN r.type = 'dir' THEN 1 ELSE 0 END)`
 
-// List 按目录或搜索条件列出资源，游标分页（决策 38、39、40）。
+// List 按目录或搜索条件列出资源，游标分页。
 //
 // 排序规则：目录恒在前，其后按排序字段与 ID 定向排列。参数非法时返回
 // ErrInvalidParam，游标无法解析或与当前排序条件不一致时返回 ErrInvalidCursor。
@@ -265,7 +265,7 @@ func (s *Store) loadItemCounts(ctx context.Context, items []*model.Resource) err
 	return nil
 }
 
-// cursor 是游标的明文结构，base64 编码后对客户端不透明（决策 39）。
+// cursor 是游标的明文结构，base64 编码后对客户端不透明。
 //
 // 排序键按排序字段分列存放，避免类型在 JSON 中丢失。
 type cursor struct {

@@ -23,15 +23,6 @@
 # 首次启动在日志里打印一次管理员初始密码：
 #   docker compose logs nutvault | grep 初始密码
 #
-# 从旧布局迁移（先停服；脚本只移动文件、不改 .env）：
-#   docker compose stop
-#   docker run --rm -v <数据卷>:/data -v "$PWD/scripts:/scripts:ro" python:3-alpine \
-#     python /scripts/migrate_layout.py --data-dir /data
-#   docker compose up -d
-# 旧布局有两种：资源树、四个点目录与数据库都混在 /data 根；数据库在独立的 /meta 卷
-# （本文件早期版本的双卷编排）。后一种给脚本加 --from-db-dir /old-meta，并把旧卷挂进
-# 同一个容器（-v <元数据卷>:/old-meta）。漏掉迁移时服务端会在 /data/library 与
-# /data/meta 下新建空目录与空库，看起来像资源与用户全部丢失。
 
 services:
   nutvault:

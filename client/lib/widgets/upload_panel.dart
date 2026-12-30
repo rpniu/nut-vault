@@ -7,7 +7,7 @@ import '../models/upload_task.dart';
 import '../services/upload_service.dart';
 import 'glass_surface.dart';
 
-/// 上传队列面板：展示每个文件的独立进度，可取消、可重试（决策 69）。
+/// 上传队列面板：展示每个文件的独立进度，可取消、可重试。
 class UploadPanel extends ConsumerWidget {
   const UploadPanel({super.key});
 

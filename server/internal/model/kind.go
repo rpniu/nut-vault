@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Kind 是资源的预览类别，决定客户端使用哪种预览方式（决策 18）。
+// Kind 是资源的预览类别，决定客户端使用哪种预览方式。
 type Kind string
 
 const (
@@ -30,11 +30,11 @@ var kindByExt = map[string]Kind{
 	".wmv": KindVideo, ".flv": KindVideo, ".webm": KindVideo, ".m4v": KindVideo,
 	".mpg": KindVideo, ".mpeg": KindVideo, ".ts": KindVideo,
 
-	// 音频（决策 23：预览为可提升项，第一期不做）
+	// 音频
 	".mp3": KindAudio, ".wav": KindAudio, ".flac": KindAudio, ".aac": KindAudio,
 	".ogg": KindAudio, ".m4a": KindAudio, ".wma": KindAudio, ".opus": KindAudio,
 
-	// 纯文本（决策 31：仅此类文件参与内容索引）
+	// 纯文本（仅此类文件参与内容索引）
 	// 注意：.ts 归为视频（MPEG-TS），TypeScript 源文件因此按 other 处理。
 	".txt": KindText, ".md": KindText, ".markdown": KindText, ".json": KindText,
 	".csv": KindText, ".log": KindText, ".yaml": KindText, ".yml": KindText,
@@ -118,7 +118,7 @@ func MIMEOf(name string) string {
 	return DefaultMIME
 }
 
-// IsText 判断是否为纯文本文件。内容索引只覆盖纯文本文件（决策 31）。
+// IsText 判断是否为纯文本文件。内容索引只覆盖纯文本文件。
 func IsText(name string) bool {
 	return KindOf(name) == KindText
 }

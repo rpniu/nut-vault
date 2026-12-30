@@ -2,7 +2,7 @@ package model
 
 import "strings"
 
-// NormalizeTag 规范化单个标签：去除首尾空白并统一为小写（决策 42）。
+// NormalizeTag 规范化单个标签：去除首尾空白并统一为小写。
 //
 // 规范化在服务端统一执行，保证库中不会出现仅大小写或空格不同的同义标签。
 func NormalizeTag(tag string) string {

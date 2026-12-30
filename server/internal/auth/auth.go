@@ -1,4 +1,4 @@
-// Package auth 提供多用户登录、密码哈希与双 token 登录态（决策 12~16）。
+// Package auth 提供多用户登录、密码哈希与双 token 登录态。
 //
 // access token 为 JWT，验证签名即可、不查库；refresh token 为随机串，只在库中
 // 保存其哈希，退出登录或管理员禁用用户时删除以实现失效。
@@ -15,7 +15,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// 角色取值（决策 16）。
+// 角色取值。
 const (
 	RoleAdmin = "admin"
 	RoleUser  = "user"
@@ -53,9 +53,9 @@ type User struct {
 	Username           string
 	Role               string
 	Disabled           bool
-	// MustChangePassword 标记账号待改密（决策 24）。登录后除改密与续期外的接口一律 403。
+	// MustChangePassword 标记账号待改密。登录后除改密与续期外的接口一律 403。
 	MustChangePassword bool
-	// TokenVersion 在禁用、删号、改角色、改密或重置密码时递增，使已签发 access token 立即失效（T7-2）。
+	// TokenVersion 在禁用、删号、改角色、改密或重置密码时递增，使已签发 access token 立即失效。
 	TokenVersion       int
 	CreatedAt          time.Time
 	LastLoginAt        *time.Time
@@ -116,7 +116,7 @@ var schema = []string{
 
 // migrate 为已存在的 users 表补齐 must_change_password 列。
 //
-// 建表语句是 CREATE TABLE IF NOT EXISTS，对早于决策 24 的库不会加列，
+// 建表语句是 CREATE TABLE IF NOT EXISTS，对缺少 must_change_password 列的旧库不会自动加列，
 // 故单独探测后补列。重复执行不报错：已存在该列时直接跳过。
 func migrate(db *sql.DB) error {
 	rows, err := db.Query(`PRAGMA table_info(users)`)

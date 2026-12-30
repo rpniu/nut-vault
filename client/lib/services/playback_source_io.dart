@@ -7,10 +7,10 @@ import 'download_io.dart';
 import 'download_service.dart';
 import 'playback_service.dart';
 
-/// io 平台的播放后端能带请求头，流式可用（决策 73）。
+/// io 平台的播放后端能带请求头，流式可用。
 ///
-/// Android / iOS / macOS 由官方 video_player 的 `httpHeaders` 下发；
-/// Windows 与 Linux 由 fvp 用 `avio.headers` 下发（决策 74）。
+/// Android 由官方 video_player 的 `httpHeaders` 下发；
+/// Windows 与 Linux 由 fvp 用 `avio.headers` 下发。
 bool get streamingSupported => true;
 
 PreparedPlayback prepareStreaming(Uri uri, {Map<String, String>? headers}) {

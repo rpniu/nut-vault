@@ -36,7 +36,7 @@ func validatePassword(password string) error {
 	return nil
 }
 
-// AdminUsername 是首个管理员的固定用户名（决策 13）。
+// AdminUsername 是首个管理员的固定用户名。
 const AdminUsername = "admin"
 
 // ErrOldPasswordMismatch 表示改密码时旧密码不符。
@@ -45,7 +45,7 @@ var ErrOldPasswordMismatch = errors.New("旧密码错误")
 // adminPasswordBytes 是自动生成的管理员密码随机字节数。
 const adminPasswordBytes = 12
 
-// EnsureAdmin 在用户表为空时创建管理员账号（决策 13）。
+// EnsureAdmin 在用户表为空时创建管理员账号。
 //
 // 返回新建账号的明文密码，该密码仅此一次可见，由入口打印到启动日志。
 // 用户表非空时不做任何改动，返回 created 为 false。
@@ -79,7 +79,7 @@ func randomPassword() (string, error) {
 
 // CreateUser 创建用户。用户名已存在时返回 ErrUsernameTaken。
 //
-// 新建账号一律标记为待改密（决策 24）：初始密码由管理员设定或由服务端随机生成，
+// 新建账号一律标记为待改密：初始密码由管理员设定或由服务端随机生成，
 // 都不应由使用者长期沿用。
 func (s *Service) CreateUser(ctx context.Context, username, password, role string) (*User, error) {
 	username = strings.TrimSpace(username)
@@ -162,7 +162,7 @@ type UserPatch struct {
 
 // UpdateUser 局部更新用户。
 //
-// 禁用、改密或改角色时同步删除其全部 refresh token（决策 15）。操作会使系统失去
+// 禁用、改密或改角色时同步删除其全部 refresh token。操作会使系统失去
 // 最后一个可用管理员时返回 ErrLastAdmin。
 func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -206,7 +206,7 @@ func (s *Service) UpdateUser(ctx context.Context, id int64, patch UserPatch) err
 			return fmt.Errorf("生成密码哈希失败: %w", err)
 		}
 		hash = string(newHash)
-		// 管理员设定的密码不应由使用者长期沿用（决策 24）。
+		// 管理员设定的密码不应由使用者长期沿用。
 		mustChange = 1
 	}
 
@@ -432,9 +432,9 @@ func (s *Service) RevokeAllRefresh(ctx context.Context, userID int64) error {
 	return nil
 }
 
-// ChangePassword 修改用户自己的密码（决策 16，普通用户也可调用）。
+// ChangePassword 修改用户自己的密码（普通用户也可调用）。
 //
-// 成功后清除待改密标记（决策 24），并在同一事务内吊销该用户的全部 refresh token：
+// 成功后清除待改密标记，并在同一事务内吊销该用户的全部 refresh token：
 // 被窃取的旧令牌不能继续续期。标记同时写入 access token 载荷，故客户端需重新登录
 // 才能拿到不受限的 token。
 func (s *Service) ChangePassword(ctx context.Context, userID int64, oldPassword, newPassword string) error {
@@ -534,7 +534,7 @@ func (s *Service) ResetPasswordByUsername(ctx context.Context, username, newPass
 	return u, nil
 }
 
-// ValidateAccessToken 核对 access token 对应用户的实时状态与 token_version（T7-2）。
+// ValidateAccessToken 核对 access token 对应用户的实时状态与 token_version。
 // 账号不存在、被禁用或版本号不匹配时返回 ErrTokenInvalid。
 func (s *Service) ValidateAccessToken(ctx context.Context, claims *Claims) error {
 	var (

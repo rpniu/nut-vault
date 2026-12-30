@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 const outDir = '../server/internal/api/webui'
 
 // 管理页构建产物直接输出到服务端的嵌入目录，go build 后随二进制一起分发。
-// 部署形态为同源单进程（决策 71、72），因此 base 固定为 /admin/。
+// 部署形态为同源单进程，因此 base 固定为 /admin/。
 export default defineConfig({
   base: '/admin/',
   plugins: [vue()],

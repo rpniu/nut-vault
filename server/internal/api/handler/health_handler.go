@@ -19,7 +19,7 @@ type healthResponse struct {
 
 // Health 响应健康检查，无需鉴权。
 //
-// 客户端据此探测连通性与获取上传上限（决策 48）。
+// 客户端据此探测连通性与获取上传上限。
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	resourceCount, err := h.Store.CountActive(r.Context())
 	if err != nil {

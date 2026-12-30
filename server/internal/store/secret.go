@@ -10,7 +10,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// Secret 是资源托管的加密密码（决策 21、67）。
+// Secret 是资源托管的加密密码。
 //
 // 服务端只保存密文与派生参数，不持有明文，也不持有解密密钥。
 type Secret struct {

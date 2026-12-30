@@ -114,7 +114,7 @@ class User {
   final String username;
   final String role;
 
-  /// 是否待改密（决策 24）。为真时服务端只放行改密与登录态接口。
+  /// 是否待改密。为真时服务端只放行改密与登录态接口。
   final bool mustChangePassword;
 
   bool get isAdmin => role == 'admin';

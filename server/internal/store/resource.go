@@ -88,7 +88,7 @@ func (s *Store) GetByPath(ctx context.Context, path string) (*model.Resource, er
 	return r, nil
 }
 
-// FindByHash 按内容哈希查找未删除的资源，用于重复检测（决策 9）。
+// FindByHash 按内容哈希查找未删除的资源，用于重复检测。
 // 不存在时返回 ErrNotFound。
 func (s *Store) FindByHash(ctx context.Context, hash string) (*model.Resource, error) {
 	if hash == "" {
@@ -168,7 +168,7 @@ func updateResource(ctx context.Context, tx *sql.Tx, r *model.Resource) error {
 	return nil
 }
 
-// SetContent 写入资源的内容索引，仅用于纯文本文件（决策 31）。
+// SetContent 写入资源的内容索引，仅用于纯文本文件。
 func (s *Store) SetContent(ctx context.Context, id, content string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *Store) SetContent(ctx context.Context, id, content string) error {
 	return tx.Commit()
 }
 
-// SoftDeleteTree 把资源标记为已删除；资源为目录时连同全部子孙一起标记（决策 8）。
+// SoftDeleteTree 把资源标记为已删除；资源为目录时连同全部子孙一起标记。
 //
 // trashPath 是该资源在回收站中的位置，子孙的回收站路径为 trashPath 拼上相对子路径。
 // 返回被标记的记录数。
@@ -286,7 +286,7 @@ func updateSubtreePaths(ctx context.Context, tx *sql.Tx, oldPath, newPath string
 //
 // 目录移动必须原子完成：分两步提交时，若子孙改写失败而目录自身已提交，目录记录指向
 // 新路径、子孙记录仍指向旧路径，而旧路径的物理目录已被移走，整树成为 db_only 差异
-// （决策 1、5）。因此这里把两步放进同一事务，任一失败整体回滚，调用方只需把物理文件
+// 因此这里把两步放进同一事务，任一失败整体回滚，调用方只需把物理文件
 // 移回原位即可回到一致状态。
 //
 // r.Path 必须已经是移动后的新路径；oldPath 是移动前的路径。返回被改写的子孙记录数，

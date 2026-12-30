@@ -10,7 +10,7 @@ import (
 	"nutvault/internal/model"
 )
 
-// TrashItem 是回收站中的一个顶层条目（决策 7、8、35）。
+// TrashItem 是回收站中的一个顶层条目。
 //
 // 目录被删除时连同子孙整树移入回收站，子孙不单独出现在列表中。
 type TrashItem struct {

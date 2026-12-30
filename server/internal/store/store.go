@@ -1,6 +1,6 @@
 // Package store 提供基于 SQLite 的元数据存储。
 //
-// 物理文件是唯一真相，本包只负责索引记录（决策 1）。筛选、排序、分页与统计
+// 物理文件是唯一真相，本包只负责索引记录。筛选、排序、分页与统计
 // 全部下推 SQL，避免把整库读进内存。
 package store
 
@@ -38,7 +38,7 @@ type Store struct {
 // schema 是建表语句，按依赖顺序执行，重复执行不报错。
 var schema = []string{
 	// 资源记录。path 的唯一性只约束未删除项，因此回收站中的资源不占用原路径，
-	// 还原时才可能出现「原路径已被占用」（决策 35）。
+	// 还原时才可能出现「原路径已被占用」。
 	`CREATE TABLE IF NOT EXISTS resources (
 		id          TEXT PRIMARY KEY,
 		type        TEXT NOT NULL CHECK (type IN ('file', 'dir')),
@@ -67,7 +67,7 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_resources_deleted_parent
 		ON resources(parent_path) WHERE deleted_at IS NOT NULL`,
 
-	// 标签。规范化在写入前完成（决策 42），库中不出现仅大小写或空格不同的标签。
+	// 标签。规范化在写入前完成，库中不出现仅大小写或空格不同的标签。
 	`CREATE TABLE IF NOT EXISTS resource_tags (
 		resource_id TEXT NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
 		tag         TEXT NOT NULL,
@@ -75,7 +75,7 @@ var schema = []string{
 	) WITHOUT ROWID`,
 	`CREATE INDEX IF NOT EXISTS idx_resource_tags_tag ON resource_tags(tag)`,
 
-	// 全文索引，只覆盖纯文本内容（决策 29、31）。
+	// 全文索引，只覆盖纯文本内容。
 	// 文件名与标签分别由 LIKE 与精确匹配处理，不进入全文索引。
 	// trigram 分词器按 3 字符滑动窗口建索引，中英文内容都能做子串匹配。
 	`CREATE VIRTUAL TABLE IF NOT EXISTS resource_fts USING fts5(
@@ -84,7 +84,7 @@ var schema = []string{
 		tokenize = 'trigram'
 	)`,
 
-	// 密码托管（决策 21、67）。服务端只保存客户端加密后的密文，
+	// 密码托管。服务端只保存客户端加密后的密文，
 	// 解密所需的密钥由客户端用登录密码派生，服务端不持有。
 	`CREATE TABLE IF NOT EXISTS resource_secrets (
 		resource_id TEXT PRIMARY KEY REFERENCES resources(id) ON DELETE CASCADE,
@@ -97,7 +97,7 @@ var schema = []string{
 		updated_at  TEXT NOT NULL
 	)`,
 
-	// 操作日志（决策 37）。只记录写操作与校准动作，读操作不记录。
+	// 操作日志。只记录写操作与校准动作，读操作不记录。
 	`CREATE TABLE IF NOT EXISTS audit_logs (
 		id       INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id  INTEGER NOT NULL,
@@ -112,7 +112,7 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_logs_at ON audit_logs(at)`,
 
-	// 分片上传会话（决策 44、73）。分片文件存放在运行时目录的 .uploads/<upload_id>/ 下，
+	// 分片上传会话。分片文件存放在运行时目录的 .uploads/<upload_id>/ 下，
 	// 本表只保存会话元数据。
 	`CREATE TABLE IF NOT EXISTS upload_sessions (
 		upload_id    TEXT PRIMARY KEY,
@@ -129,7 +129,7 @@ var schema = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_upload_sessions_expires ON upload_sessions(expires_at)`,
 
-	// 待审核文件（决策 56、74）。普通用户上传的文件完整落盘到 .pending/，
+	// 待审核文件。普通用户上传的文件完整落盘到 .pending/，
 	// 审核通过后移入正式目录并入库。
 	`CREATE TABLE IF NOT EXISTS pending_items (
 		id          TEXT PRIMARY KEY,
@@ -146,14 +146,14 @@ var schema = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_pending_items_uploaded ON pending_items(uploaded_at)`,
 
-	// 一致性扫描忽略路径（T6-4）：重启后仍保留管理员显式忽略的「磁盘有库无」条目。
+	// 一致性扫描忽略路径：重启后仍保留管理员显式忽略的「磁盘有库无」条目。
 	`CREATE TABLE IF NOT EXISTS consistency_ignored (
 		path       TEXT PRIMARY KEY,
 		ignored_by TEXT NOT NULL DEFAULT '',
 		ignored_at TEXT NOT NULL
 	)`,
 
-	// 登录限流计数（T7-1）：按「用户名 + 来源 IP」持久化，重启后锁定依然生效。
+	// 登录限流计数：按「用户名 + 来源 IP」持久化，重启后计数依然保留。
 	`CREATE TABLE IF NOT EXISTS login_attempts (
 		attempt_key  TEXT PRIMARY KEY,
 		failures     INTEGER NOT NULL DEFAULT 0,

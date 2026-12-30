@@ -31,7 +31,7 @@ async function submit() {
       error.value = '该账号不是管理员，无法进入管理页'
       return
     }
-    // 待改密账号先改密（决策 24），此时服务端会拦截其余接口。
+    // 待改密账号先改密，此时服务端会拦截其余接口。
     if (user.must_change_password) {
       router.replace({ name: 'changePassword' })
       return

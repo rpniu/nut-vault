@@ -32,7 +32,7 @@ import 'preview_page.dart';
 import 'search_page.dart';
 import 'settings_page.dart';
 
-/// 浏览页：宽屏采用 Finder 式侧栏 + 毛玻璃顶栏分栏布局，窄屏改为抽屉（决策 51、53）。
+/// 浏览页：宽屏采用 Finder 式侧栏 + 毛玻璃顶栏分栏布局，窄屏改为抽屉。
 class BrowserPage extends ConsumerStatefulWidget {
   const BrowserPage({super.key, this.user});
 
@@ -65,7 +65,7 @@ class _BrowserPageState extends ConsumerState<BrowserPage> {
     super.dispose();
   }
 
-  /// 滚动接近底部时加载下一页（决策 40）。
+  /// 滚动接近底部时加载下一页。
   void _maybeLoadMore() {
     if (ref.read(browserSourceProvider) != BrowserSource.cloud) return;
     if (!_scroll.hasClients) return;

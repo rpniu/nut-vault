@@ -20,7 +20,7 @@ bool get _isDesktop {
   };
 }
 
-/// 桌面端需要弹保存对话框（决策 59）。
+/// 桌面端需要弹保存对话框。
 bool get needsPicker => _isDesktop;
 
 /// 移动端先下到临时文件，再由系统写入下载目录或用户指定位置。

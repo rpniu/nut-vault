@@ -49,7 +49,7 @@ type archiveListResponse struct {
 	UncompressedSize int64             `json:"uncompressed_size"`
 }
 
-// handleArchiveList 列出压缩包内的目录树（决策 19、22）。
+// handleArchiveList 列出压缩包内的目录树。
 func (s *Server) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 	res, err := s.store.GetByID(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
@@ -100,7 +100,7 @@ func (s *Server) handleArchiveList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleArchiveEntry 流式读取压缩包内的某个文件，不落盘（决策 19）。
+// handleArchiveEntry 流式读取压缩包内的某个文件，不落盘。
 func (s *Server) handleArchiveEntry(w http.ResponseWriter, r *http.Request) {
 	res, err := s.store.GetByID(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {

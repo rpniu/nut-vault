@@ -14,7 +14,7 @@ import 'upload_source.dart';
 /// 同时上传的文件数。分片在文件内串行，避免多个大文件互相抢占带宽。
 const int kMaxConcurrentUploads = 3;
 
-/// 单个请求失败后的重试次数（不含首次），与决策 69 一致。
+/// 单个请求失败后的重试次数（不含首次）。
 const int kMaxUploadRetries = 3;
 
 /// 进度上报的最小间隔字节数，避免每一小块都刷新界面。
@@ -23,7 +23,7 @@ const int _progressStep = 256 * 1024;
 /// 上传队列：加入文件后自动排队、分片上传、失败重试、可取消。
 ///
 /// 分片大小以服务端创建会话时返回的为准，客户端不自行假设；
-/// 重试时先查会话的已传分片，跳过已完成部分，实现断点续传（决策 44）。
+/// 重试时先查会话的已传分片，跳过已完成部分，实现断点续传。
 class UploadQueue extends Notifier<List<UploadTask>> {
   final Map<String, CancelToken> _tokens = <String, CancelToken>{};
   // 取消时发起的服务端会话清理，重试前必须等它完成。

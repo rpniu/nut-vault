@@ -13,7 +13,7 @@ import (
 	"nutvault/internal/thumb"
 )
 
-// handleResourceThumb 按需生成并输出缩略图（决策 28）。
+// handleResourceThumb 按需生成并输出缩略图。
 //
 // 宽度收敛到 32~1024，只缩小不放大；缓存命中时直接输出，不再解码源图。
 func (s *Server) handleResourceThumb(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +88,7 @@ func (s *Server) handleResourceThumb(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "thumb.jpg", info.ModTime(), file)
 }
 
-// removeThumbs 删除资源及其子孙的缩略图缓存，失败时仅记录日志（决策 50）。
+// removeThumbs 删除资源及其子孙的缩略图缓存，失败时仅记录日志。
 func (s *Server) removeThumbs(resources ...*model.Resource) {
 	for _, res := range resources {
 		if err := s.thumbs.Remove(res.ID); err != nil {

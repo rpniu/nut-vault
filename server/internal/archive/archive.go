@@ -1,4 +1,4 @@
-// Package archive 提供压缩包的只读访问：列目录树与流式读取内部文件（决策 19、22）。
+// Package archive 提供压缩包的只读访问：列目录树与流式读取内部文件。
 //
 // 支持 zip、7z 与 rar 三种格式，三者都支持密码解密。读取全程不落盘。
 package archive

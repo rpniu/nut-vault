@@ -204,7 +204,7 @@ class RemoteFile {
 
 /// 列出服务端目录下的全部文件（含子目录），按目录层级展开。
 ///
-/// 列表接口分页（决策 40），这里翻到最后一页为止；本地目录名取服务端目录名。
+/// 列表接口分页，这里翻到最后一页为止；本地目录名取服务端目录名。
 Future<List<RemoteFile>> collectRemoteFiles(ApiService api, Resource directory) async {
   final String rootName = directory.name.isEmpty ? 'nutvault' : directory.name;
   final List<RemoteFile> files = <RemoteFile>[];

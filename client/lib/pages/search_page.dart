@@ -13,7 +13,7 @@ import '../services/search_providers.dart';
 import '../widgets/glass_surface.dart';
 import 'preview_page.dart';
 
-/// 搜索页：Spotlight 风格搜索栏、防抖实时搜索、语法提示与按类型分组（决策 41、68）。
+/// 搜索页：Spotlight 风格搜索栏、防抖实时搜索、语法提示与按类型分组。
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key});
 
@@ -51,7 +51,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
   }
 
-  /// 输入停止 300ms 后才发起请求（决策 68）。
+  /// 输入停止 300ms 后才发起请求。
   void _onChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {

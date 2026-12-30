@@ -31,7 +31,7 @@ type Server struct {
 	diskUsage func(path string) (total, free uint64, err error)
 	// consistency 缓存最近一次一致性扫描的结果。
 	consistency consistencyState
-	// loginLimiter 按用户名统计连续登录失败次数，达到上限后锁定一段时间。
+	// loginLimiter 按「用户名 + 来源 IP」统计连续登录失败次数并施加渐进式延迟。
 	loginLimiter *loginLimiter
 }
 
@@ -73,10 +73,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleGetSecret)))
 	s.mux.Handle("PUT /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handlePutSecret)))
 	s.mux.Handle("DELETE /api/resources/{id}/secret", s.authenticated(http.HandlerFunc(s.handleDeleteSecret)))
-	// 创建目录与上传同权限：普通用户可建目录，文件仍进待审核（决策 56）。
+	// 创建目录与上传同权限：普通用户可建目录，文件仍进待审核。
 	s.mux.Handle("POST /api/resources/directories", s.authenticated(http.HandlerFunc(s.handleCreateDirectory)))
 
-	// 管理员接口（决策 32）。
+	// 管理员接口。
 	s.mux.Handle("PATCH /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateResource)))
 	s.mux.Handle("DELETE /api/resources/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteResource)))
 	s.mux.Handle("POST /api/resources/batch", s.adminOnly(http.HandlerFunc(s.handleBatchResources)))
@@ -96,14 +96,14 @@ func (s *Server) routes() {
 	s.mux.Handle("PATCH /api/users/{id}", s.adminOnly(http.HandlerFunc(s.handleUpdateUser)))
 	s.mux.Handle("DELETE /api/users/{id}", s.adminOnly(http.HandlerFunc(s.handleDeleteUser)))
 
-	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核（决策 56）。
+	// 上传接口：所有登录用户可用，普通用户上传的文件进入待审核。
 	s.mux.Handle("POST /api/uploads", s.authenticated(http.HandlerFunc(s.handleCreateUpload)))
 	s.mux.Handle("PUT /api/uploads/{upload_id}/chunks/{index}", s.authenticated(http.HandlerFunc(s.handleUploadChunk)))
 	s.mux.Handle("GET /api/uploads/{upload_id}", s.authenticated(http.HandlerFunc(s.handleUploadStatus)))
 	s.mux.Handle("POST /api/uploads/{upload_id}/complete", s.authenticated(http.HandlerFunc(s.handleCompleteUpload)))
 	s.mux.Handle("DELETE /api/uploads/{upload_id}", s.authenticated(http.HandlerFunc(s.handleCancelUpload)))
 
-	// 管理页（决策 71、72）：静态资源与前端路由回退。
+	// 管理页：静态资源与前端路由回退。
 	s.mux.Handle("/admin/", s.adminHandler())
 	s.mux.HandleFunc("/admin", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/", http.StatusMovedPermanently)

@@ -137,7 +137,7 @@ func (s *Server) handleApprovePending(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"resource": toResourceDTO(resource)})
 }
 
-// handleRejectPending 驳回：删除暂存文件与记录。管理员专用（决策 56）。
+// handleRejectPending 驳回：删除暂存文件与记录。管理员专用。
 //
 // 驳回原因随操作日志记录，不单独持久化。
 func (s *Server) handleRejectPending(w http.ResponseWriter, r *http.Request) {

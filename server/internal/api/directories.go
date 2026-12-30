@@ -27,7 +27,7 @@ type createDirectoryResponse struct {
 // handleCreateDirectory 逐级创建目录，缺失的父级一并创建。
 //
 // 上传接口要求目标目录已存在（见 requireDirectory），客户端按目录结构批量上传前
-// 先用它补齐层级。目录立即入库，普通用户上传的文件仍进待审核（决策 56、74）。
+// 先用它补齐层级。目录立即入库，普通用户上传的文件仍进待审核。
 func (s *Server) handleCreateDirectory(w http.ResponseWriter, r *http.Request) {
 	id, ok := identityFrom(r.Context())
 	if !ok {
@@ -97,7 +97,7 @@ func (s *Server) handleCreateDirectory(w http.ResponseWriter, r *http.Request) {
 
 // createDirectoryLevel 在磁盘与库中同时创建一级目录。
 //
-// 物理目录先建、记录后写：物理文件是唯一真相（决策 1、2），入库失败时删掉本次新建的
+// 物理目录先建、记录后写：物理文件是唯一真相，入库失败时删掉本次新建的
 // 空目录。并发请求同时创建同一目录时，记录写入会撞唯一约束，此时读回已存在的目录，
 // 不会因为另一方已建好而报错。
 func (s *Server) createDirectoryLevel(ctx context.Context, relPath string) (*model.Resource, error) {

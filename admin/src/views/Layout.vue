@@ -6,7 +6,7 @@ import { currentUser, logout } from '../api'
 const route = useRoute()
 const router = useRouter()
 
-// 七个功能区（决策 70）。
+// 七个功能区。
 const nav = [
   { to: '/dashboard', label: '统计概览', icon: 'dashboard' },
   { to: '/resources', label: '资源管理', icon: 'folder' },

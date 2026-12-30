@@ -14,7 +14,7 @@ type userDTO struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
-	// MustChangePassword 为 true 时客户端应引导用户改密（决策 24）。
+	// MustChangePassword 为 true 时客户端应引导用户改密。
 	MustChangePassword bool `json:"must_change_password"`
 }
 
@@ -188,7 +188,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleChangePassword 修改当前用户自己的密码（决策 16，普通用户也可调用）。
+// handleChangePassword 修改当前用户自己的密码（普通用户也可调用）。
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	id, ok := identityFrom(r.Context())
 	if !ok {
