@@ -1,6 +1,6 @@
 /// 客户端全局常量。
 ///
-/// 服务端地址在设置页可改，这里是首次使用时的默认值：
+/// 服务端地址在登录页配置（设置页只读展示），这里是首次使用时的默认值：
 /// 手机真机填局域网 IP，Android 模拟器用 10.0.2.2 访问宿主机，
 /// Windows 桌面用 localhost。
 library;
@@ -17,7 +17,7 @@ const String kAppBuildNumber = String.fromEnvironment('APP_BUILD_NUMBER', defaul
 /// GitHub Releases 仓库（owner/repo），用于软件内检测与下载更新。
 const String kGithubRepo = String.fromEnvironment('GITHUB_REPO', defaultValue: 'rpniu/nut-vault');
 
-/// 分片大小，与服务端保持一致（决策 44）。
+/// 分片大小，与服务端保持一致。
 const int kChunkSize = 5 * 1024 * 1024;
 
 /// 本地存储的键名。
@@ -35,6 +35,7 @@ class PrefsKeys {
 class ResourceKinds {
   static const String image = 'image';
   static const String video = 'video';
+  static const String audio = 'audio';
   static const String text = 'text';
   static const String pdf = 'pdf';
   static const String archive = 'archive';

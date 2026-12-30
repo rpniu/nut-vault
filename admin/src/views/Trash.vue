@@ -78,7 +78,7 @@ async function emptyTrash() {
     </div>
 
     <p v-if="thresholdExceeded" class="notice warning">
-      回收站占用已超过告警阈值，建议及时清理（回收站不会自动清理）。
+      回收站占用已超过告警阈值，建议及时清理。
     </p>
 
     <p v-if="error" class="notice error">{{ error }}</p>
